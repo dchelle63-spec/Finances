@@ -379,11 +379,10 @@ def view_analysis() -> None:
         upcoming.append(f"Prochains résultats : {events['next_earnings'].strftime('%d/%m/%Y')}")
     if events and events.get("ex_dividend"):
         upcoming.append(f"Prochain détachement : {events['ex_dividend'].strftime('%d/%m/%Y')}")
-    if upcoming:
-        st.caption(" · ".join(upcoming))
-    st.caption(channel_caption(summary, st.session_state.get("years_label", "10 ans")),
-               unsafe_allow_html=True)
-    st.caption("Données Yahoo Finance, à recouper avant toute décision.")
+    footer = [channel_caption(summary, st.session_state.get("years_label", "10 ans"))]
+    footer.extend(upcoming)
+    footer.append("Données Yahoo Finance, à recouper avant toute décision.")
+    st.caption(" · ".join(footer), unsafe_allow_html=True)
     with st.expander("Qu'est-ce que la décote extrême ?"):
         st.markdown(
             "Le **z-score** mesure la position du cours par rapport à la droite de "
@@ -439,23 +438,27 @@ def view_gallery() -> None:
         cols = st.columns(cols_per_row)
         for col, ticker in zip(cols, tickers[i:i + cols_per_row]):
             with col:
-                logo = get_logo(ticker)
-                if logo:
-                    head_logo, head_name = st.columns([1, 12])
-                    with head_logo:
-                        st.image(logo, width=30)
-                    with head_name:
-                        st.caption(f"**{display_name(ticker)}**")
-                df = get_channel(ticker, st.session_state.get("years"))
-                if df is None or df.empty:
-                    st.warning(f"{display_name(ticker)} ({ticker}) : données indisponibles")
-                    continue
-                summary = channel_summary(df)
-                events = get_events(ticker) if st.session_state.get("show_events", True) else None
-                st.plotly_chart(channel_figure(df, ticker, summary, events),
-                                use_container_width=True, height=430, theme=None)
-                st.caption(channel_caption(summary, st.session_state.get("years_label", "10 ans")),
-                           unsafe_allow_html=True)
+                with st.container(border=True):
+                    logo = get_logo(ticker)
+                    if logo:
+                        head_logo, head_name = st.columns([1, 12])
+                        with head_logo:
+                            st.image(logo, width=30)
+                        with head_name:
+                            st.caption(f"**{display_name(ticker)}**")
+                    df = get_channel(ticker, st.session_state.get("years"))
+                    if df is None or df.empty:
+                        st.warning(f"{display_name(ticker)} ({ticker}) : données indisponibles")
+                        continue
+                    summary = channel_summary(df)
+                    events = get_events(ticker) if st.session_state.get("show_events", True) else None
+                    st.plotly_chart(channel_figure(df, ticker, summary, events),
+                                    use_container_width=True, height=430, theme=None)
+                    st.caption(channel_caption(summary, st.session_state.get("years_label", "10 ans")),
+                               unsafe_allow_html=True)
+        if i + cols_per_row < len(tickers):
+            st.write("")
+            st.divider()
 
 
 def main() -> None:
