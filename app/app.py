@@ -1080,7 +1080,7 @@ def view_gallery() -> None:
         for col, ticker in zip(cols, shown[i:i + cols_per_row]):
             with col:
                 with st.container(border=True):
-                    head_logo, head_name = st.columns([1, 12])
+                    head_logo, head_name, head_link = st.columns([1, 12, 1])
                     with head_logo:
                         logo_or_badge(ticker, 30)
                     with head_name:
@@ -1090,9 +1090,13 @@ def view_gallery() -> None:
                         score, _ = quick_score(info, zm.get(ticker, {}).get("zscore"))
                         badge += f" · ★ {score}/6"
                         st.caption(f"**{display_name(ticker)}**{badge}")
+                    with head_link:
                         st.markdown(
+                            f'<div style="text-align:right">'
                             f'<a href="?view=analyse&ticker={quote(ticker)}" '
-                            f'target="_blank">Ouvrir l\'analyse dans un nouvel onglet ↗</a>',
+                            f'target="_blank" title="Ouvrir l\'analyse dans un '
+                            f'nouvel onglet" style="text-decoration:none;'
+                            f'color:#8a8a98;font-size:1.05rem">↗</a></div>',
                             unsafe_allow_html=True)
                     df = get_channel(ticker, st.session_state.get("years"))
                     if df is None or df.empty:
