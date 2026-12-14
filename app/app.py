@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from analysis.regression import channel_summary, regression_channel  # noqa: E402
 from config.universe import UNIVERSE  # noqa: E402
+from importer import events as events_importer  # noqa: E402
 from importer import fundamentals, prices as price_importer  # noqa: E402
 from importer.store import DataStore  # noqa: E402
 
@@ -112,6 +113,15 @@ def get_info(ticker: str) -> dict:
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
+def get_events(ticker: str) -> dict:
+    try:
+        return events_importer.fetch_events(ticker)
+    except Exception:  # noqa: BLE001
+        return {"earnings": [], "dividends": [], "next_earnings": None,
+                "ex_dividend": None}
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
 def get_logo(ticker: str) -> str | None:
     site = get_info(ticker).get("website")
     if not site:
@@ -149,7 +159,15 @@ def current_zone(zscore: float) -> str:
     return "extreme_high"
 
 
-def channel_figure(df: pd.DataFrame, ticker: str, summary: dict) -> go.Figure:
+def _price_at(df: pd.DataFrame, d) -> float | None:
+    idx = df["date"].searchsorted(pd.Timestamp(d))
+    if idx == 0 or idx > len(df):
+        return None
+    return float(df["close"].iloc[idx - 1])
+
+
+def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
+                   events: dict | None = None) -> go.Figure:
     name = display_name(ticker)
     zone = current_zone(summary["zscore"])
     label, color = ZONE_LABELS[zone]
@@ -204,6 +222,33 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict) -> go.Figure:
     fig.add_trace(go.Scatter(x=df["date"], y=df["close"], name="Cours",
                              line=dict(width=1.2, color="#1a1a2e"),
                              hovertemplate="%{x|%d/%m/%Y} : %{y:.2f} €<extra></extra>"))
+
+    fig.add_annotation(x=df["date"].iloc[-1], y=df["close"].iloc[-1],
+                       text=f"{df['close'].iloc[-1]:.2f} €", showarrow=True,
+                       arrowhead=2, arrowsize=0.8, ax=46, ay=-26,
+                       bgcolor="rgba(255,255,255,0.9)", bordercolor="#1a1a2e",
+                       font=dict(size=11, color="#1a1a2e"))
+
+    if events:
+        lo, hi = df["date"].min(), df["date"].max()
+        marked = [(d, _price_at(df, d)) for d in events.get("earnings", [])
+                  if d is not None and lo <= pd.Timestamp(d) <= hi]
+        marked = [(d, v) for d, v in marked if v is not None]
+        if marked:
+            fig.add_trace(go.Scatter(x=[d for d, _ in marked], y=[v for _, v in marked],
+                                     name="Résultats", mode="markers",
+                                     marker=dict(symbol="diamond", size=9, color="#2563eb"),
+                                     hovertemplate="Résultats %{x|%d/%m/%Y}<extra></extra>"))
+        divs = [(d, a, _price_at(df, d)) for d, a in events.get("dividends", [])
+                if d is not None and lo <= pd.Timestamp(d) <= hi]
+        divs = [(d, a, v) for d, a, v in divs if v is not None]
+        if divs:
+            fig.add_trace(go.Scatter(x=[d for d, _, _ in divs], y=[v for _, _, v in divs],
+                                     name="Détachement dividende", mode="markers",
+                                     marker=dict(symbol="triangle-down", size=8, color="#8e44ad"),
+                                     customdata=[a for _, a, _ in divs],
+                                     hovertemplate="Dividende %{x|%d/%m/%Y} : "
+                                                   "%{customdata:.2f} €<extra></extra>"))
     fig.update_layout(
         title=f"{name} ({ticker}) — {label}",
         yaxis=dict(type="log", title="Cours (log)"),
@@ -249,15 +294,21 @@ def metric_row(info: dict, summary: dict) -> None:
             return "—"
         return f"{value * 100:.1f} %" if pct else f"{value:.{digits}f}"
 
-    cols = st.columns(7)
-    cols[0].metric("Bêta", fmt(info.get("beta")))
-    colored_metric(cols[1], "P/E (même zone que le cours)",
+    cols = st.columns(8)
+    price = info.get("currentPrice") or info.get("regularMarketPrice")
+    prev = info.get("previousClose")
+    delta = None
+    if price and prev:
+        delta = f"{(price / prev - 1) * 100:+.2f} %"
+    cols[0].metric("Cours actuel", fmt(price) + (" €" if price else ""), delta=delta)
+    cols[1].metric("Bêta", fmt(info.get("beta")))
+    colored_metric(cols[2], "P/E (même zone que le cours)",
                    fmt(info.get("trailingPE"), digits=1), zone_color)
-    cols[2].metric("Rendement", fmt(info.get("dividendYield") / 100 if info.get("dividendYield") else None, pct=True))
-    cols[3].metric("Dette / FP", fmt(info.get("debtToEquity"), digits=0))
-    cols[4].metric("Marge op.", fmt(info.get("operatingMargins"), pct=True))
-    cols[5].metric("ROE", fmt(info.get("returnOnEquity"), pct=True))
-    colored_metric(cols[6], "Z-score canal", f"{summary['zscore']:+.2f}", zone_color)
+    cols[3].metric("Rendement", fmt(info.get("dividendYield") / 100 if info.get("dividendYield") else None, pct=True))
+    cols[4].metric("Dette / FP", fmt(info.get("debtToEquity"), digits=0))
+    cols[5].metric("Marge op.", fmt(info.get("operatingMargins"), pct=True))
+    cols[6].metric("ROE", fmt(info.get("returnOnEquity"), pct=True))
+    colored_metric(cols[7], "Z-score canal", f"{summary['zscore']:+.2f}", zone_color)
 
 
 def search_tickers(query: str) -> list[str]:
@@ -321,7 +372,15 @@ def view_analysis() -> None:
     else:
         st.subheader(f"{display_name(ticker)} ({ticker})")
     metric_row(info, summary)
-    st.plotly_chart(channel_figure(df, ticker, summary), use_container_width=True)
+    events = get_events(ticker) if st.session_state.get("show_events", True) else None
+    st.plotly_chart(channel_figure(df, ticker, summary, events), use_container_width=True)
+    upcoming = []
+    if events.get("next_earnings"):
+        upcoming.append(f"Prochains résultats : {events['next_earnings'].strftime('%d/%m/%Y')}")
+    if events.get("ex_dividend"):
+        upcoming.append(f"Prochain détachement : {events['ex_dividend'].strftime('%d/%m/%Y')}")
+    if upcoming:
+        st.caption(" · ".join(upcoming))
     st.caption(channel_caption(summary, st.session_state.get("years_label", "10 ans")),
                unsafe_allow_html=True)
     st.caption("Données Yahoo Finance, à recouper avant toute décision.")
@@ -385,7 +444,8 @@ def view_gallery() -> None:
                     st.warning(f"{display_name(ticker)} ({ticker}) : données indisponibles")
                     continue
                 summary = channel_summary(df)
-                st.plotly_chart(channel_figure(df, ticker, summary),
+                events = get_events(ticker) if st.session_state.get("show_events", True) else None
+                st.plotly_chart(channel_figure(df, ticker, summary, events),
                                 use_container_width=True)
                 st.caption(channel_caption(summary, st.session_state.get("years_label", "10 ans")),
                            unsafe_allow_html=True)
@@ -397,6 +457,8 @@ def main() -> None:
     years_label = st.sidebar.selectbox("Fenêtre du canal", list(PERIOD_OPTIONS))
     st.session_state["years"] = PERIOD_OPTIONS[years_label]
     st.session_state["years_label"] = years_label
+    st.session_state["show_events"] = st.sidebar.checkbox(
+        "Marquer les annonces (résultats, dividendes)", value=True)
     view = st.sidebar.radio("Vue", ["Analyse d'une valeur", "Galerie des listes"])
     if view == "Analyse d'une valeur":
         view_analysis()
