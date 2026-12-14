@@ -68,6 +68,13 @@ Profils de croissance (croissance annuelle du CA, Yahoo) :
 faible en dessous (seuils modifiables dans Réglages).
 
 Autres fonctionnalités :
+- **Consensus analystes** : recommandation, objectif moyen (avec potentiel
+  vs cours) et nombre d'analystes (Yahoo) en vue analyse, et colonnes
+  « Consensus » / « Potentiel % » dans les tableaux.
+- **Décote extrême : examiner la raison** — en décote extrême, la vue
+  analyse affiche un bloc de contexte : variation 52 semaines, écart au
+  plus haut, P/E forward vs trailing, croissances attendues, actualités
+  récentes cliquables et business model de la société.
 - **Score screener** (0-6) affiché en vue analyse (détail des critères
   dans un expander), en badge dans la galerie et en colonne des tableaux.
 - **Historique du P/E** (expander en vue analyse) : P/E reconstitué à

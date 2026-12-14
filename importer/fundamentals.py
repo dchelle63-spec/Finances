@@ -13,6 +13,8 @@ INFO_KEYS = [
     "grossMargins", "operatingMargins", "profitMargins", "returnOnEquity",
     "returnOnAssets", "revenueGrowth", "earningsGrowth",
     "fiftyTwoWeekLow", "fiftyTwoWeekHigh", "fiftyTwoWeekChange",
+    "recommendationKey", "targetMeanPrice", "numberOfAnalystOpinions",
+    "longBusinessSummary",
 ]
 
 BALANCE_KEYS = [
@@ -35,6 +37,35 @@ def fetch_info(ticker: str) -> dict:
     time.sleep(0.3)
     info = yf.Ticker(ticker).info or {}
     return {k: info.get(k) for k in INFO_KEYS}
+
+
+def fetch_news(ticker: str, limit: int = 8) -> list[dict]:
+    """Dernières actualités Yahoo : titre, url, date (formats récents et anciens)."""
+    time.sleep(0.3)
+    raw = yf.Ticker(ticker).news or []
+    out = []
+    for item in raw[:limit]:
+        if isinstance(item, dict) and isinstance(item.get("content"), dict):
+            content = item["content"]
+            title = content.get("title")
+            url = ((content.get("canonicalUrl") or {}).get("url")
+                   or (content.get("clickThroughUrl") or {}).get("url"))
+            date = content.get("pubDate") or content.get("displayTime")
+        else:
+            title = item.get("title") if isinstance(item, dict) else None
+            url = item.get("link") if isinstance(item, dict) else None
+            date = item.get("providerPublishTime") if isinstance(item, dict) else None
+        if not title:
+            continue
+        ts = None
+        if date:
+            try:
+                ts = (pd.Timestamp(date, unit="s")
+                      if isinstance(date, (int, float)) else pd.Timestamp(date))
+            except Exception:  # noqa: BLE001
+                ts = None
+        out.append({"title": title, "url": url, "date": ts})
+    return out
 
 
 def fetch_annual_statements(ticker: str) -> dict:

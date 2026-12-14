@@ -125,6 +125,39 @@ def get_events(ticker: str) -> dict:
                 "ex_dividend": None}
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_news(ticker: str) -> list[dict]:
+    try:
+        return fundamentals.fetch_news(ticker)
+    except Exception:  # noqa: BLE001
+        return []
+
+
+REC_FR = {
+    "strong_buy": "Achat fort",
+    "buy": "Achat",
+    "hold": "Conserver",
+    "underperform": "Sous-performance",
+    "sell": "Vente",
+}
+
+
+def consensus_caption(info: dict, price: float | None) -> str | None:
+    rec = info.get("recommendationKey")
+    target = info.get("targetMeanPrice")
+    n_analysts = info.get("numberOfAnalystOpinions")
+    if not rec and not target:
+        return None
+    parts = []
+    if rec:
+        parts.append(f"Consensus analystes : **{REC_FR.get(rec, rec)}**")
+    if target and price:
+        parts.append(f"objectif moyen **{target:.2f} €** ({(target / price - 1) * 100:+.0f} %)")
+    if n_analysts:
+        parts.append(f"{n_analysts} analystes")
+    return " · ".join(parts)
+
+
 def get_logo(ticker: str) -> bytes | None:
     try:
         return fetch_logo_bytes(ticker, get_info(ticker).get("website"))
@@ -420,6 +453,57 @@ def metric_row(info: dict, summary: dict, df: pd.DataFrame) -> None:
     colored_metric(cols[7], "Z-score canal", f"{summary['zscore']:+.2f}", zcolor)
 
 
+def extreme_discount_context(info: dict, df: pd.DataFrame) -> None:
+    with st.container(border=True):
+        st.markdown("### 🔍 Décote extrême : examiner la raison")
+        price = info.get("currentPrice") or info.get("regularMarketPrice")
+        if price is None and not df.empty:
+            price = float(df["close"].iloc[-1])
+        cols = st.columns(3)
+        change_52w = info.get("fiftyTwoWeekChange")
+        cols[0].metric("Var. sur 52 semaines",
+                       f"{change_52w * 100:+.0f} %" if change_52w is not None else "—")
+        high = info.get("fiftyTwoWeekHigh")
+        cols[1].metric("Écart au plus haut 52s",
+                       f"-{(1 - price / high) * 100:.0f} %"
+                       if price and high else "—")
+        fwd, trail = info.get("forwardPE"), info.get("trailingPE")
+        cols[2].metric("P/E forward vs trailing",
+                       f"{fwd:.1f} vs {trail:.1f}" if fwd and trail else "—")
+        bits = []
+        growth_bits = []
+        if info.get("earningsGrowth") is not None:
+            growth_bits.append(f"bénéfices attendus : {info['earningsGrowth'] * 100:+.0f} %")
+        if info.get("revenueGrowth") is not None:
+            growth_bits.append(f"CA : {info['revenueGrowth'] * 100:+.0f} %")
+        if growth_bits:
+            bits.append("Croissance (Yahoo) : " + " · ".join(growth_bits))
+        if fwd and trail:
+            bits.append("P/E forward < trailing : remontée de bénéfices attendue ; "
+                        "l'inverse signale une dégradation en cours.")
+        if bits:
+            st.caption(" · ".join(bits))
+        st.markdown("**Actualités récentes** (Yahoo Finance)")
+        news = get_news(ticker)
+        if news:
+            for item in news[:6]:
+                date_str = (f" — {item['date']:%d/%m/%Y}"
+                            if item.get("date") is not None else "")
+                if item.get("url"):
+                    st.markdown(f"- [{item['title']}]({item['url']}){date_str}")
+                else:
+                    st.markdown(f"- {item['title']}{date_str}")
+        else:
+            st.caption("Aucune actualité disponible.")
+        with st.expander("🏢 Business model de la société"):
+            st.markdown(info.get("longBusinessSummary")
+                        or "Description indisponible pour cette valeur.")
+        st.caption("⚠️ Le canal de régression ne « voit » pas les changements de "
+                   "régime : ces éléments aident à distinguer une surréaction du "
+                   "marché d'une casse structurelle (profit warning, dilution, "
+                   "dividende supprimé).")
+
+
 def search_tickers(query: str) -> list[str]:
     """Tickers filtrés par la recherche (ticker ou nom, insensible à la casse)."""
     names = all_ticker_names()
@@ -479,6 +563,12 @@ def view_analysis() -> None:
         badge = f" · {profile[1]}" if profile else ""
         st.subheader(f"{display_name(ticker)} ({ticker}){badge}")
     metric_row(info, summary, df)
+    price = info.get("currentPrice") or info.get("regularMarketPrice")
+    if price is None and not df.empty:
+        price = float(df["close"].iloc[-1])
+    consensus = consensus_caption(info, price)
+    if consensus:
+        st.caption(consensus)
     events = get_events(ticker) if st.session_state.get("show_events", True) else None
     st.plotly_chart(channel_figure(df, ticker, summary, events),
                     use_container_width=True, height=560, theme=None)
@@ -535,6 +625,8 @@ def view_analysis() -> None:
             "au-delà de -2σ en **vert foncé** : c'est un signal d'examen, pas un "
             "signal d'achat. Vérifiez dettes, marges et ROE dans les indicateurs "
             "ci-dessus avant toute décision.")
+    if current_zone(summary["zscore"]) == "extreme_low":
+        extreme_discount_context(info, df)
 
 
 def view_gallery() -> None:
@@ -694,6 +786,11 @@ def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
             "Z-score": e.get("zscore"),
             "Zone": ZONE_LABELS.get(e.get("zone", ""), "—"),
             "Tendance %/an": e.get("trend"),
+            "Consensus": REC_FR.get(info.get("recommendationKey"),
+                                    info.get("recommendationKey") or "—"),
+            "Potentiel %": (round((target / price - 1) * 100)
+                            if (target := info.get("targetMeanPrice")) and price
+                            else None),
             "Critères manqués": ", ".join(failed) or "—",
         })
     return rows
