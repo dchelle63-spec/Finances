@@ -34,6 +34,7 @@ DEFAULTS = {
         "pe": {"good": 15.0, "bad": 25.0},
         "dette": {"good": 50.0, "bad": 120.0},
         "beta": {"good": 0.8, "bad": 1.2},
+        "tendance": {"good": 5.0, "bad": 0.0},
     },
 }
 

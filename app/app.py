@@ -146,6 +146,7 @@ RULE_DEFS = [
     ("ROE (%)", "roe", True),
     ("Rendement (%)", "rendement", True),
     ("Croissances (%)", "croissance", True),
+    ("Tendance (%/an)", "tendance", True),
     ("P/E", "pe", False),
     ("Dette/FP (%)", "dette", False),
     ("Bêta", "beta", False),
@@ -155,6 +156,7 @@ RULE_DEFAULTS = {"marge_op": {"good": 10.0, "bad": 5.0},
                  "roe": {"good": 12.0, "bad": 8.0},
                  "rendement": {"good": 3.0, "bad": 1.0},
                  "croissance": {"good": 10.0, "bad": 0.0},
+                 "tendance": {"good": 5.0, "bad": 0.0},
                  "pe": {"good": 15.0, "bad": 25.0},
                  "dette": {"good": 50.0, "bad": 120.0},
                  "beta": {"good": 0.8, "bad": 1.2}}
@@ -240,6 +242,7 @@ def _columns_for_rule(key: str) -> list[str]:
         "marge_op": ["Marge op. %"], "roe": ["ROE %"],
         "rendement": ["Rendement %"],
         "croissance": ["Croissance CA %", "Croissance bénéf. %"],
+        "tendance": ["Tendance %/an"],
     }.get(key, [])
 
 
@@ -328,11 +331,12 @@ def growth_class(info: dict) -> tuple[str, str] | None:
         return None
     thresholds = load_settings()["growth"]
     pct = rev * 100
+    detail = f" · CA {pct:+.0f} %"
     if pct >= thresholds["hyper_min"]:
-        return ("hyper", GROWTH_LABELS["hyper"])
+        return ("hyper", GROWTH_LABELS["hyper"] + detail)
     if pct >= thresholds["growth_min"]:
-        return ("croissance", GROWTH_LABELS["croissance"])
-    return ("faible", GROWTH_LABELS["faible"])
+        return ("croissance", GROWTH_LABELS["croissance"] + detail)
+    return ("faible", GROWTH_LABELS["faible"] + detail)
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
@@ -500,9 +504,12 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
 def channel_caption(summary: dict, years_label: str) -> str:
     zone = current_zone(summary["zscore"])
     color = zone_color(zone)
+    trend_color = rule_color(summary["annual_trend_pct"], "tendance")
     return (f"Canal de régression logarithmique {years_label} · zone active : "
             f"<span style='color:{color};font-weight:600'>{ZONE_LABELS[zone]}</span> · "
-            f"z-score : {summary['zscore']:+.2f} · tendance : {summary['annual_trend_pct']} %/an")
+            f"z-score : {summary['zscore']:+.2f} · tendance : "
+            f"<span style='color:{trend_color};font-weight:600'>"
+            f"{summary['annual_trend_pct']} %/an</span>")
 
 
 def hex_to_rgba(hex_color: str, alpha: float) -> str:
@@ -980,13 +987,17 @@ def view_settings() -> None:
                                                max_value=4.0, step=0.1,
                                                value=float(s["extreme_sigma"]))
         st.markdown("**Couleurs des zones**")
-        cols = st.columns(6)
-        for i, key in enumerate(ZONE_LABELS):
-            s["colors"][key] = cols[i].color_picker(
-                ZONE_LABELS[key], s["colors"].get(key, "#888888"),
-                key=f"color_{key}")
+        with st.container(border=True):
+            cols = st.columns(6)
+            for i, key in enumerate(ZONE_LABELS):
+                s["colors"][key] = cols[i].color_picker(
+                    ZONE_LABELS[key], s["colors"].get(key, "#888888"),
+                    key=f"color_{key}")
         st.markdown("**Profils de croissance**")
-        st.caption("Classement selon la croissance annuelle du chiffre d'affaires (Yahoo).")
+        st.caption("Classement selon la croissance annuelle du chiffre d'affaires "
+                   "(Yahoo, dernier exercice) — à distinguer de la **tendance** du "
+                   "canal, qui est la pente du **cours** : les deux peuvent différer "
+                   "fortement pour une même valeur.")
         col1, col2 = st.columns(2)
         s["growth"]["hyper_min"] = col1.slider("🚀 Hypercroissance à partir de (%/an)",
                                                5.0, 50.0, float(s["growth"]["hyper_min"]), 1.0)
@@ -998,30 +1009,32 @@ def view_settings() -> None:
                    "aux cellules des tableaux. Exceptions : le **P/E** et le **z-score** "
                    "suivent la couleur de la zone du cours (onglet Zones & graphique).")
         cr = s.setdefault("colors_rules", {})
-        cols = st.columns(3)
-        cr["good"] = cols[0].color_picker("Bonne valeur", cr.get("good", "#2ecc71"),
-                                          key="rule_good")
-        cr["mid"] = cols[1].color_picker("Moyenne", cr.get("mid", "#f1c40f"),
-                                         key="rule_mid")
-        cr["bad"] = cols[2].color_picker("Mauvaise valeur", cr.get("bad", "#e74c3c"),
-                                         key="rule_bad")
+        with st.container(border=True):
+            cols = st.columns(3)
+            cr["good"] = cols[0].color_picker("Bonne valeur", cr.get("good", "#2ecc71"),
+                                              key="rule_good")
+            cr["mid"] = cols[1].color_picker("Moyenne", cr.get("mid", "#f1c40f"),
+                                             key="rule_mid")
+            cr["bad"] = cols[2].color_picker("Mauvaise valeur", cr.get("bad", "#e74c3c"),
+                                             key="rule_bad")
         st.markdown("**Seuils** — « bon » = bonne valeur (vert), "
                     "« mauvais » = préoccupante (rouge), entre les deux : jaune.")
         mr = s.setdefault("metric_rules", {})
         for i in range(0, len(RULE_DEFS), 2):
-            cells = st.columns([1.4, 0.7, 0.7, 1.4, 0.7, 0.7])
+            cols = st.columns(2, gap="small")
             for j, (label, key, higher_better) in enumerate(RULE_DEFS[i:i + 2]):
                 rule = mr.setdefault(key, dict(RULE_DEFAULTS[key]))
-                base = j * 3
-                cells[base].markdown(f"**{label}**")
-                rule["good"] = cells[base + 1].number_input(
-                    "bon ≥" if higher_better else "bon ≤",
-                    value=float(rule.get("good", RULE_DEFAULTS[key]["good"])),
-                    key=f"rule_{key}_good")
-                rule["bad"] = cells[base + 2].number_input(
-                    "mauvais <" if higher_better else "mauvais ≥",
-                    value=float(rule.get("bad", RULE_DEFAULTS[key]["bad"])),
-                    key=f"rule_{key}_bad")
+                with cols[j].container(border=True):
+                    st.markdown(f"**{label}**")
+                    c1, c2 = st.columns(2)
+                    rule["good"] = c1.number_input(
+                        "bon ≥" if higher_better else "bon ≤",
+                        value=float(rule.get("good", RULE_DEFAULTS[key]["good"])),
+                        key=f"rule_{key}_good")
+                    rule["bad"] = c2.number_input(
+                        "mauvais <" if higher_better else "mauvais ≥",
+                        value=float(rule.get("bad", RULE_DEFAULTS[key]["bad"])),
+                        key=f"rule_{key}_bad")
 
     with tab_cons:
         st.caption("Couleur de la recommandation dans la ligne consensus (vue Analyse) "
