@@ -196,7 +196,12 @@ def consensus_caption(info: dict, price: float | None) -> str | None:
                      f"<span style='color:{color};font-weight:600'>"
                      f"{REC_FR.get(rec, rec)}</span>")
     if target and price:
-        parts.append(f"objectif moyen **{target:.2f} €** ({(target / price - 1) * 100:+.0f} %)")
+        upside = (target / price - 1) * 100
+        colors = load_settings()["colors_rules"]
+        up_color = colors["good"] if upside >= 0 else colors["bad"]
+        parts.append(f"objectif moyen **{target:.2f} €** "
+                     f"(<span style='color:{up_color};font-weight:600'>"
+                     f"{upside:+.0f} %</span>)")
     if n_analysts:
         parts.append(f"{n_analysts} analystes")
     return " · ".join(parts)
@@ -538,7 +543,7 @@ def metric_row(info: dict, summary: dict, df: pd.DataFrame) -> None:
     cols[0].metric(label, fmt(price) + (" €" if price else ""), delta=delta)
     colored_metric(cols[1], "Bêta", fmt(info.get("beta")),
                    rule_color(info.get("beta"), "beta", higher_better=False))
-    colored_metric(cols[2], "P/E (couleur = zone du cours)",
+    colored_metric(cols[2], "P/E",
                    fmt(info.get("trailingPE"), digits=1), zcolor)
     dy = info.get("dividendYield")
     if dy is not None and dy > 1:
@@ -679,7 +684,7 @@ def view_analysis() -> None:
         price = float(df["close"].iloc[-1])
     consensus = consensus_caption(info, price)
     if consensus:
-        st.caption(consensus, unsafe_allow_html=True)
+        st.markdown(consensus, unsafe_allow_html=True)
     events = get_events(ticker) if st.session_state.get("show_events", True) else None
     st.plotly_chart(channel_figure(df, ticker, summary, events),
                     use_container_width=True, height=560, theme=None)
@@ -960,65 +965,74 @@ def view_manage() -> None:
 
 def view_settings() -> None:
     s = load_settings()
-    st.subheader("Seuils des zones")
-    st.caption("Les seuils σ classent la position actuelle du cours par rapport à la "
-               "régression : zone colorée, compteurs, listes automatiques et filtres.")
-    col1, col2 = st.columns(2)
-    s["strong_sigma"] = col1.number_input("Seuil zone forte (±σ)", min_value=0.5,
-                                          max_value=3.0, step=0.1,
-                                          value=float(s["strong_sigma"]))
-    s["extreme_sigma"] = col2.number_input("Seuil zone extrême (±σ)", min_value=1.0,
-                                           max_value=4.0, step=0.1,
-                                           value=float(s["extreme_sigma"]))
+    tab_zones, tab_ind, tab_cons = st.tabs(
+        ["🏞️ Zones & graphique", "📊 Indicateurs", "🧑‍💼 Consensus analystes"])
 
-    st.subheader("Couleurs des zones")
-    cols = st.columns(3)
-    for i, key in enumerate(ZONE_LABELS):
-        s["colors"][key] = cols[i % 3].color_picker(
-            ZONE_LABELS[key], s["colors"].get(key, "#888888"),
-            key=f"color_{key}")
+    with tab_zones:
+        st.markdown("**Seuils des zones**")
+        st.caption("Les seuils σ classent la position actuelle du cours par rapport à la "
+                   "régression : zone colorée, compteurs, listes automatiques et filtres.")
+        col1, col2 = st.columns(2)
+        s["strong_sigma"] = col1.number_input("Seuil zone forte (±σ)", min_value=0.5,
+                                              max_value=3.0, step=0.1,
+                                              value=float(s["strong_sigma"]))
+        s["extreme_sigma"] = col2.number_input("Seuil zone extrême (±σ)", min_value=1.0,
+                                               max_value=4.0, step=0.1,
+                                               value=float(s["extreme_sigma"]))
+        st.markdown("**Couleurs des zones**")
+        cols = st.columns(6)
+        for i, key in enumerate(ZONE_LABELS):
+            s["colors"][key] = cols[i].color_picker(
+                ZONE_LABELS[key], s["colors"].get(key, "#888888"),
+                key=f"color_{key}")
+        st.markdown("**Profils de croissance**")
+        st.caption("Classement selon la croissance annuelle du chiffre d'affaires (Yahoo).")
+        col1, col2 = st.columns(2)
+        s["growth"]["hyper_min"] = col1.slider("🚀 Hypercroissance à partir de (%/an)",
+                                               5.0, 50.0, float(s["growth"]["hyper_min"]), 1.0)
+        s["growth"]["growth_min"] = col2.slider("📈 Croissance à partir de (%/an)",
+                                                0.0, 20.0, float(s["growth"]["growth_min"]), 1.0)
 
-    st.subheader("Profils de croissance")
-    st.caption("Classement selon la croissance annuelle du chiffre d'affaires (Yahoo).")
-    col1, col2 = st.columns(2)
-    s["growth"]["hyper_min"] = col1.slider("🚀 Hypercroissance à partir de (%/an)",
-                                           5.0, 50.0, float(s["growth"]["hyper_min"]), 1.0)
-    s["growth"]["growth_min"] = col2.slider("📈 Croissance à partir de (%/an)",
-                                            0.0, 20.0, float(s["growth"]["growth_min"]), 1.0)
+    with tab_ind:
+        st.caption("Ces couleurs et seuils s'appliquent aux tuiles de la vue Analyse et "
+                   "aux cellules des tableaux. Exceptions : le **P/E** et le **z-score** "
+                   "suivent la couleur de la zone du cours (onglet Zones & graphique).")
+        cr = s.setdefault("colors_rules", {})
+        cols = st.columns(3)
+        cr["good"] = cols[0].color_picker("Bonne valeur", cr.get("good", "#2ecc71"),
+                                          key="rule_good")
+        cr["mid"] = cols[1].color_picker("Moyenne", cr.get("mid", "#f1c40f"),
+                                         key="rule_mid")
+        cr["bad"] = cols[2].color_picker("Mauvaise valeur", cr.get("bad", "#e74c3c"),
+                                         key="rule_bad")
+        st.markdown("**Seuils** — « bon » = bonne valeur (vert), "
+                    "« mauvais » = préoccupante (rouge), entre les deux : jaune.")
+        mr = s.setdefault("metric_rules", {})
+        for i in range(0, len(RULE_DEFS), 2):
+            cells = st.columns([1.4, 0.7, 0.7, 1.4, 0.7, 0.7])
+            for j, (label, key, higher_better) in enumerate(RULE_DEFS[i:i + 2]):
+                rule = mr.setdefault(key, dict(RULE_DEFAULTS[key]))
+                base = j * 3
+                cells[base].markdown(f"**{label}**")
+                rule["good"] = cells[base + 1].number_input(
+                    "bon ≥" if higher_better else "bon ≤",
+                    value=float(rule.get("good", RULE_DEFAULTS[key]["good"])),
+                    key=f"rule_{key}_good")
+                rule["bad"] = cells[base + 2].number_input(
+                    "mauvais <" if higher_better else "mauvais ≥",
+                    value=float(rule.get("bad", RULE_DEFAULTS[key]["bad"])),
+                    key=f"rule_{key}_bad")
 
-    st.subheader("Couleurs de lecture des indicateurs")
-    cr = s.setdefault("colors_rules", {})
-    col1, col2, col3 = st.columns(3)
-    cr["good"] = col1.color_picker("Bonne valeur", cr.get("good", "#2ecc71"),
-                                   key="rule_good")
-    cr["mid"] = col2.color_picker("Moyenne", cr.get("mid", "#f1c40f"),
-                                  key="rule_mid")
-    cr["bad"] = col3.color_picker("Mauvaise valeur", cr.get("bad", "#e74c3c"),
-                                  key="rule_bad")
-
-    st.subheader("Couleurs du consensus analystes")
-    cc = s.setdefault("colors_consensus", {})
-    cols = st.columns(5)
-    for i, (key, label) in enumerate(REC_FR.items()):
-        cc[key] = cols[i].color_picker(label, cc.get(key, "#555555"),
-                                       key=f"cons_{key}")
-
-    st.subheader("Seuils de lecture des indicateurs")
-    st.caption("« Bon » = valeur considérée comme bonne (couleur verte), "
-               "« mauvais » = préoccupante (rouge), entre les deux : jaune.")
-    mr = s.setdefault("metric_rules", {})
-    for label, key, higher_better in RULE_DEFS:
-        rule = mr.setdefault(key, dict(RULE_DEFAULTS[key]))
-        c1, c2, c3 = st.columns([2, 1, 1])
-        c1.markdown(f"**{label}**")
-        rule["good"] = c2.number_input(
-            "bon ≥" if higher_better else "bon ≤",
-            value=float(rule.get("good", RULE_DEFAULTS[key]["good"])),
-            key=f"rule_{key}_good")
-        rule["bad"] = c3.number_input(
-            "mauvais <" if higher_better else "mauvais ≥",
-            value=float(rule.get("bad", RULE_DEFAULTS[key]["bad"])),
-            key=f"rule_{key}_bad")
+    with tab_cons:
+        st.caption("Couleur de la recommandation dans la ligne consensus (vue Analyse) "
+                   "et la colonne « Consensus » des tableaux. Le potentiel de l'objectif "
+                   "moyen suit les couleurs de lecture (onglet Indicateurs) : vert ≥ 0, "
+                   "rouge < 0.")
+        cc = s.setdefault("colors_consensus", {})
+        cols = st.columns(5)
+        for i, (key, label) in enumerate(REC_FR.items()):
+            cc[key] = cols[i].color_picker(label, cc.get(key, "#555555"),
+                                           key=f"cons_{key}")
 
     if st.button("💾 Enregistrer les réglages"):
         save_settings(s)
