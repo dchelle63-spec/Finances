@@ -38,6 +38,22 @@ screen(Path('data')).to_csv('data/screening.csv', index=False)
 EOF
 ```
 
+## Interface graphique
+
+```bash
+streamlit run app/app.py
+```
+
+Deux vues :
+- **Analyse d'une valeur** : liste déroulante de l'univers, graphique
+  interactif du canal (zoom, survol), indicateurs clés (bêta, P/E,
+  rendement, dette, marges, ROE, z-score), bouton d'ajout aux favoris.
+- **Galerie des favoris** : tous les graphiques des valeurs favorites
+  côte à côte (favoris stockés dans `data/favorites.json`).
+
+Les données d'une valeur manquante sont importées automatiquement au
+premier affichage.
+
 ## Structure
 
 ```
