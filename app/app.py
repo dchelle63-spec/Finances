@@ -111,6 +111,18 @@ def get_info(ticker: str) -> dict:
         return {}
 
 
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_logo(ticker: str) -> str | None:
+    site = get_info(ticker).get("website")
+    if not site:
+        return None
+    try:
+        domain = site.split("//")[1].split("/")[0].replace("www.", "")
+        return f"https://www.google.com/s2/favicons?domain={domain}&sz=64"
+    except Exception:  # noqa: BLE001
+        return None
+
+
 
 
 ZONE_LABELS = {
@@ -165,7 +177,7 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict) -> go.Figure:
     elif zone == "strong_premium":
         lower, upper = df["band_1u"], df["band_2u"]
     else:
-        lower, upper = df["band_2u"], df["band_2u"].max() * 2
+        lower, upper = df["band_1u"], df["band_2u"]
 
     if not hasattr(lower, "__len__"):
         lower = pd.Series([lower] * len(df), index=df.index)
@@ -178,6 +190,15 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict) -> go.Figure:
                              fill="tonexty", fillcolor=hex_to_rgba(color, 0.35),
                              line=dict(width=0), hoverinfo="skip"))
 
+    if zone == "extreme_low":
+        fig.add_trace(go.Scatter(x=df["date"], y=df["close"].where(df["zscore"] < -2),
+                                 name="Cours en décote extrême",
+                                 line=dict(width=2.4, color="#145a32")))
+    elif zone == "extreme_high":
+        fig.add_trace(go.Scatter(x=df["date"], y=df["close"].where(df["zscore"] > 2),
+                                 name="Cours en surcote extrême",
+                                 line=dict(width=2.4, color="#7b241c")))
+
     fig.add_trace(go.Scatter(x=df["date"], y=df["trend"], name="Régression",
                              line=dict(width=1.5, dash="dash", color="#e94560")))
     fig.add_trace(go.Scatter(x=df["date"], y=df["close"], name="Cours",
@@ -186,6 +207,9 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict) -> go.Figure:
     fig.update_layout(
         title=f"{name} ({ticker}) — {label}",
         yaxis=dict(type="log", title="Cours (log)"),
+        images=[dict(source=get_logo(ticker) or "", xref="paper", yref="paper",
+                     x=0.995, y=1.03, sizex=0.055, sizey=0.055,
+                     xanchor="right", yanchor="top", layer="above")] if get_logo(ticker) else [],
         height=560, margin=dict(l=20, r=20, t=60, b=20),
         legend=dict(orientation="h", yanchor="bottom", y=1.0, font=dict(size=11)),
         hovermode="x unified",
@@ -259,6 +283,7 @@ def view_analysis() -> None:
 
     list_names = list(lists)
     active_list = st.sidebar.selectbox("Liste active", list_names)
+    st.sidebar.caption(f"{len(lists[active_list])} valeur(s) dans cette liste")
 
     in_list = ticker in lists[active_list]
     label = f"➖ Retirer de « {active_list} »" if in_list else f"➕ Ajouter à « {active_list} »"
@@ -286,12 +311,39 @@ def view_analysis() -> None:
     summary = channel_summary(df)
     info = get_info(ticker)
 
-    st.subheader(f"{display_name(ticker)} ({ticker})")
+    logo = get_logo(ticker)
+    if logo:
+        head_logo, head_title = st.columns([1, 22])
+        with head_logo:
+            st.image(logo, width=44)
+        with head_title:
+            st.subheader(f"{display_name(ticker)} ({ticker})")
+    else:
+        st.subheader(f"{display_name(ticker)} ({ticker})")
     metric_row(info, summary)
     st.plotly_chart(channel_figure(df, ticker, summary), use_container_width=True)
     st.caption(channel_caption(summary, st.session_state.get("years_label", "10 ans")),
                unsafe_allow_html=True)
     st.caption("Données Yahoo Finance, à recouper avant toute décision.")
+    with st.expander("Qu'est-ce que la décote extrême ?"):
+        st.markdown(
+            "Le **z-score** mesure la position du cours par rapport à la droite de "
+            "régression logarithmique, en nombre d'écarts-types (σ). Une **décote "
+            "extrême** (z ≤ -2) signifie que le cours est à plus de 2σ sous la "
+            "tendance de long terme : statistiquement rare (environ 2 à 3 % du temps "
+            "si le cours suivait une loi normale).\n\n"
+            "Deux lectures possibles :\n"
+            "- **Décote vraie** : le marché excède la mauvaise nouvelle — "
+            "historiquement des zones d'achat intéressantes pour des sociétés dont "
+            "les fondamentaux restent solides.\n"
+            "- **Casse structurelle** : le marché anticipe un changement de régime "
+            "(perte d'avantage concurrentiel, dilution, suppression du dividende, "
+            "endettement). Le canal étant construit sur l'historique, il ne « sait » "
+            "pas que la société a changé.\n\n"
+            "La bande -1σ/-2σ est alors colorée en vert et le tronçon de cours "
+            "au-delà de -2σ en **vert foncé** : c'est un signal d'examen, pas un "
+            "signal d'achat. Vérifiez dettes, marges et ROE dans les indicateurs "
+            "ci-dessus avant toute décision.")
 
 
 def view_gallery() -> None:
@@ -305,6 +357,24 @@ def view_gallery() -> None:
     if not tickers:
         st.info(f"La liste « {chosen} » est vide : ajoutez des valeurs depuis l'onglet Analyse.")
         return
+
+    years = st.session_state.get("years")
+    counts: dict[str, int] = {}
+    with st.spinner("Calcul des zones de la liste..."):
+        for t in tickers:
+            df = get_channel(t, years)
+            if df is None or df.empty:
+                continue
+            z = channel_summary(df)["zscore"]
+            counts[current_zone(z)] = counts.get(current_zone(z), 0) + 1
+    n = sum(counts.values())
+    discount = counts.get("discount", 0) + counts.get("strong_discount", 0) + counts.get("extreme_low", 0)
+    premium = counts.get("premium", 0) + counts.get("strong_premium", 0) + counts.get("extreme_high", 0)
+    st.markdown(
+        f"**{chosen}** — {n} valeurs · "
+        f":green[Décote : {discount}] (dont {counts.get('extreme_low', 0)} extrême) · "
+        f":yellow[Surcote : {premium}] (dont {counts.get('extreme_high', 0)} extrême) · "
+        f"fenêtre : {st.session_state.get('years_label', '10 ans')}")
     cols_per_row = 2
     for i in range(0, len(tickers), cols_per_row):
         cols = st.columns(cols_per_row)
