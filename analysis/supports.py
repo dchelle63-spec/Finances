@@ -1,14 +1,9 @@
-"""Détection automatique de supports sur l'historique des cours.
+"""Détection automatique de supports horizontaux sur l'historique des cours.
 
-Trois familles, toutes calculées en échelle logarithmique :
-- **niveaux horizontaux** : creux locaux regroupés par proximité (±3 % en
-  log) ; un niveau n'est retenu qu'après ≥ 3 touches, sa solidité étant
-  le nombre de touches et la fraîcheur du dernier test ;
-- **support oblique** : régression log-linéaire sur les seuls creux
-  locaux (la « ligne de tendance des creux »), étendue du premier creux
-  à la fin de l'historique ;
-- **moyennes mobiles longues** : MM 200 jours et MM 100 semaines
-  (≈ 500 séances), supports dynamiques des tendances de fond.
+Les niveaux sont calculés en échelle logarithmique : creux locaux
+regroupés par proximité (±3 % en log) ; un niveau n'est retenu qu'après
+≥ 3 touches, sa solidité étant le nombre de touches et la fraîcheur du
+dernier test.
 
 Rappel : ces niveaux reflètent le passé et perdent leur sens après un
 changement de régime de la société (même biais que le canal).
@@ -16,7 +11,6 @@ changement de régime de la société (même biais que le canal).
 
 import math
 
-import numpy as np
 import pandas as pd
 
 PIVOT_WINDOW = 120          # séances (~6 mois) de part et d'autre d'un creux
@@ -67,21 +61,3 @@ def horizontal_supports(df: pd.DataFrame, window: int = PIVOT_WINDOW,
     return solid[:max_levels]
 
 
-def oblique_support(df: pd.DataFrame,
-                    window: int = PIVOT_WINDOW) -> pd.Series | None:
-    """Régression log-linéaire sur les creux locaux (NaN avant le 1er creux)."""
-    pivots = _pivot_low_indices(df["close"], window)
-    if len(pivots) < 3:
-        return None
-    x_pivots = (df["date"].iloc[pivots] - df["date"].iloc[0]).dt.days.to_numpy(float)
-    y_pivots = np.log(df["close"].iloc[pivots].to_numpy(float))
-    slope, intercept = np.polyfit(x_pivots, y_pivots, 1)
-    x_all = (df["date"] - df["date"].iloc[0]).dt.days.to_numpy(float)
-    line = pd.Series(np.exp(intercept + slope * x_all), index=df.index)
-    line.iloc[:pivots[0]] = np.nan
-    return line
-
-
-def moving_average(df: pd.DataFrame, days: int) -> pd.Series:
-    """Moyenne mobile simple sur `days` séances (100 semaines ≈ 500 j)."""
-    return df["close"].rolling(days).mean()

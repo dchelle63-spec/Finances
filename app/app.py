@@ -549,16 +549,11 @@ def _price_at(df: pd.DataFrame, d) -> float | None:
 
 
 def compute_supports(df: pd.DataFrame, mode: str | None) -> dict | None:
-    """Calcule les supports selon le mode choisi dans la barre latérale."""
+    """Calcule les supports horizontaux selon le mode choisi dans la barre latérale."""
     if not mode or mode == "Aucun" or df is None or df.empty:
         return None
-    data = {"horizontals": supports_analysis.horizontal_supports(df),
+    return {"horizontals": supports_analysis.horizontal_supports(df),
             "oblique": None, "ma200": None, "ma500": None}
-    if mode.startswith("Tous"):
-        data["oblique"] = supports_analysis.oblique_support(df)
-        data["ma200"] = supports_analysis.moving_average(df, 200)
-        data["ma500"] = supports_analysis.moving_average(df, 500)
-    return data
 
 
 def add_supports_traces(fig: go.Figure, df: pd.DataFrame, supports: dict | None,
@@ -572,20 +567,6 @@ def add_supports_traces(fig: go.Figure, df: pd.DataFrame, supports: dict | None,
             name=f"Support {level['price']:.2f} € ({level['touches']} touches)",
             line=dict(width=1, dash="dot", color="#5b6b7f"),
             hoverinfo="name"))
-    oblique = supports.get("oblique")
-    if oblique is not None and oblique.notna().any():
-        fig.add_trace(go.Scatter(
-            x=df["date"], y=oblique, name="Ligne des creux",
-            line=dict(width=1.2, dash="dash", color="#e67e22"),
-            hoverinfo="skip"))
-    for key, label, color in (("ma200", "MM 200 j", "#2980b9"),
-                              ("ma500", "MM 100 sem.", "#8e44ad")):
-        ma = supports.get(key)
-        if ma is not None and ma.notna().any():
-            fig.add_trace(go.Scatter(
-                x=df["date"], y=ma, name=label,
-                line=dict(width=1, color=color), hoverinfo="skip"))
-
 
 def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
                    events: dict | None = None, height: int = 560,
@@ -668,12 +649,14 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
                                      customdata=[a for _, a, _ in divs],
                                      hovertemplate="Dividende %{x|%d/%m/%Y} : "
                                                    "%{customdata:.2f} €<extra></extra>"))
+    trend_val = summary["annual_trend_pct"]
+    trend_arrow = "↗" if (trend_val or 0) >= 0 else "↘"
     fig.update_layout(
         title=(None if compact else
                f"{name} ({ticker}) — "
                f"<span style='color:{color}'>{label}</span> · "
-               f"<span style='color:{rule_color(summary['annual_trend_pct'], 'tendance')}'>"
-               f"{summary['annual_trend_pct']} %/an</span>"),
+               f"<span style='color:{rule_color(trend_val, 'tendance')}'>"
+               f"{trend_arrow} {trend_val} %/an</span>"),
         title_font_color="#1a1a2e",
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
@@ -1264,14 +1247,15 @@ def view_gallery() -> None:
                         profile_short = ({ "hyper": "🚀", "croissance": "📈",
                                            "faible": "🐢"}.get(profile[0], "")
                                          if (profile := growth_class(info)) else "")
-                        st.caption(
-                            f"**{display_name(ticker)}** ({ticker}) "
-                            f"<span style='color:#f1c40f;font-size:1.05rem'>★</span>"
-                            f"<span style='color:{score_color(score, max_score)};"
-                            f"font-weight:700'>{score}/{max_score}</span>"
-                            f" · <span style='color:{trend_color};font-weight:700'>"
-                            f"{arrow} {trend_str}</span>"
-                            + (f" · {profile_short}" if profile_short else ""),
+                        st.markdown(
+                            f"<div style='font-size:0.95rem;line-height:1.3'>"
+                            f"<b>{display_name(ticker)} ({ticker})</b> "
+                            f"<span style='color:#f1c40f'>★</span>"
+                            f"<b style='color:{score_color(score, max_score)}'>"
+                            f"{score}/{max_score}</b>"
+                            f" · <b style='color:{trend_color}'>{arrow} {trend_str}</b>"
+                            + (f" · {profile_short}" if profile_short else "")
+                            + "</div>",
                             unsafe_allow_html=True)
                     with head_link:
                         st.markdown(
@@ -1529,8 +1513,7 @@ def main() -> None:
     st.session_state["years"] = None
     st.session_state["years_label"] = "Max"
     st.session_state["supports_mode"] = st.sidebar.selectbox(
-        "Supports", ["Tous (niveaux + oblique + MM)", "Niveaux horizontaux",
-                     "Aucun"])
+        "Supports", ["Niveaux horizontaux", "Aucun"])
     if st.sidebar.button("🔄 Actualiser les données", use_container_width=True):
         st.cache_data.clear()
         diskcache.clear()
