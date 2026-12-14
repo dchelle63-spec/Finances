@@ -669,16 +669,11 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
                                      hovertemplate="Dividende %{x|%d/%m/%Y} : "
                                                    "%{customdata:.2f} €<extra></extra>"))
     fig.update_layout(
-        title=(f"{name} ({ticker}) · "
-               f"<span style='color:{color}'>{label}</span> · "
-               f"<span style='color:{rule_color(summary['annual_trend_pct'], 'tendance')}'>"
-               f"{summary['annual_trend_pct']} %/an</span>"
-               if compact else
+        title=(None if compact else
                f"{name} ({ticker}) — "
                f"<span style='color:{color}'>{label}</span> · "
                f"<span style='color:{rule_color(summary['annual_trend_pct'], 'tendance')}'>"
                f"{summary['annual_trend_pct']} %/an</span>"),
-        title_font_size=12 if compact else None,
         title_font_color="#1a1a2e",
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
@@ -686,7 +681,7 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
                    title="Cours (log)" if not compact else None),
         height=height,
         margin=dict(l=10 if compact else 20, r=10 if compact else 20,
-                    t=30 if compact else 60, b=16 if compact else 90),
+                    t=10 if compact else 60, b=16 if compact else 90),
         legend=(dict(orientation="h", yanchor="top", y=-0.12,
                      font=dict(size=11), tracegroupgap=4)
                 if not compact else None),
@@ -696,10 +691,14 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
     return fig
 
 
-def channel_caption(summary: dict, years_label: str) -> str:
+def channel_caption(summary: dict, years_label: str, compact: bool = False) -> str:
     zone = current_zone(summary["zscore"])
     color = zone_color(zone)
     trend_color = rule_color(summary["annual_trend_pct"], "tendance")
+    if compact:
+        return (f"Canal {years_label} · "
+                f"<span style='color:{color};font-weight:600'>{ZONE_LABELS[zone]}</span> · "
+                f"z-score {summary['zscore']:+.2f}")
     return (f"Canal de régression logarithmique {years_label} · zone active : "
             f"<span style='color:{color};font-weight:600'>{ZONE_LABELS[zone]}</span> · "
             f"z-score : {summary['zscore']:+.2f} · tendance : "
@@ -1116,31 +1115,32 @@ def view_gallery() -> None:
     lists = load_lists()
     options = list(lists) + list(AUTO_ZONES)
     default_idx = options.index("Favoris") if "Favoris" in options else 0
-    chosen = st.selectbox("Liste affichée", options, index=default_idx)
 
     years = st.session_state.get("years")
     with st.spinner("Calcul des zones de toutes les valeurs suivies..."):
         zm = zone_map(years)
 
-    if chosen in AUTO_ZONES:
-        zones = AUTO_ZONES[chosen]
-        tickers = [t for t in sorted(all_ticker_names())
-                   if zm.get(t, {}).get("zone") in zones]
-        tickers.sort(key=lambda t: zm[t]["zscore"])
-        n_active = 0
-        st.caption("Liste automatique (recalculée à chaque session, non modifiable) : "
-                   "les valeurs de TOUTES les listes suivies dans la zone choisie.")
-    else:
-        tickers = list(lists[chosen])
-        prev_zones = st.session_state.get("gal_zones") or []
-        prev_growth = st.session_state.get("gal_growth") or []
-        prev_trend = st.session_state.get("gal_trend", -50.0)
-        n_active = (len(prev_zones) + len(prev_growth)
-                    + (1 if prev_trend > -50.0 else 0))
-        expander_label = "🔎 Filtres (zone, tendance, croissance)"
-        if n_active:
-            expander_label += f" — {n_active} actif(s)"
-        with st.expander(expander_label):
+    prev_zones = st.session_state.get("gal_zones") or []
+    prev_growth = st.session_state.get("gal_growth") or []
+    prev_trend = st.session_state.get("gal_trend", -50.0)
+    n_active = (len(prev_zones) + len(prev_growth)
+                + (1 if prev_trend > -50.0 else 0))
+    expander_label = "🧩 Liste affichée & filtres (zone, tendance, croissance)"
+    if n_active:
+        expander_label += f" — {n_active} actif(s)"
+
+    with st.expander(expander_label):
+        chosen = st.selectbox("Liste affichée", options, index=default_idx)
+        if chosen in AUTO_ZONES:
+            st.caption("Liste automatique (recalculée à chaque session, non modifiable) : "
+                       "les valeurs de TOUTES les listes suivies dans la zone choisie.")
+            zones = AUTO_ZONES[chosen]
+            tickers = [t for t in sorted(all_ticker_names())
+                       if zm.get(t, {}).get("zone") in zones]
+            tickers.sort(key=lambda t: zm[t]["zscore"])
+            n_active = 0
+        else:
+            tickers = list(lists[chosen])
             f1, f2, f3 = st.columns(3)
             selected_zones = f1.multiselect("Zone", list(ZONE_LABELS),
                                             format_func=lambda k: ZONE_LABELS[k],
@@ -1151,23 +1151,23 @@ def view_gallery() -> None:
                                              list(GROWTH_LABELS),
                                              format_func=lambda k: GROWTH_LABELS[k],
                                              key="gal_growth")
-        n_active = (len(selected_zones) + len(selected_growth)
-                    + (1 if min_trend > -50.0 else 0))
-        if n_active:
-            def visible(t: str) -> bool:
-                e = zm.get(t)
-                if not e:
-                    return False
-                if selected_zones and e["zone"] not in selected_zones:
-                    return False
-                if e["trend"] < min_trend:
-                    return False
-                if selected_growth:
-                    g = growth_class(get_info(t))
-                    if g is None or g[0] not in selected_growth:
+            n_active = (len(selected_zones) + len(selected_growth)
+                        + (1 if min_trend > -50.0 else 0))
+            if n_active:
+                def visible(t: str) -> bool:
+                    e = zm.get(t)
+                    if not e:
                         return False
-                return True
-            tickers = [t for t in tickers if visible(t)]
+                    if selected_zones and e["zone"] not in selected_zones:
+                        return False
+                    if e["trend"] < min_trend:
+                        return False
+                    if selected_growth:
+                        g = growth_class(get_info(t))
+                        if g is None or g[0] not in selected_growth:
+                            return False
+                    return True
+                tickers = [t for t in tickers if visible(t)]
 
     counts: dict[str, int] = {}
     for t in tickers:
@@ -1183,32 +1183,51 @@ def view_gallery() -> None:
                     f"fenêtre : {st.session_state.get('years_label', 'Max')}")
     if n_active:
         summary_line += f" · **{n_active} filtre(s) actif(s)**"
-    st.markdown(summary_line)
     if not tickers:
         st.info("Aucune valeur ne correspond à la liste / aux filtres actifs.")
         return
 
+    alerts = []
     snapshot = load_snapshot()
     if not snapshot:
         save_snapshot(zm)
     else:
         alerts = [(t, snapshot[t], zm[t]["zone"]) for t in zm
                   if t in snapshot and snapshot[t] != zm[t]["zone"]]
-        if alerts:
-            with st.expander(f"🔔 {len(alerts)} changement(s) de zone depuis le dernier relevé"):
-                for t, old, new in sorted(alerts, key=lambda x: x[2]):
-                    st.markdown(f"- **{display_name(t)}** : "
-                                f"{ZONE_LABELS.get(old, old)} → {ZONE_LABELS.get(new, new)}")
-                if st.button("📌 Marquer comme vu (figer l'état actuel)"):
-                    save_snapshot(zm)
-                    st.rerun()
+    if alerts:
+        summary_line += (f" · :orange[🔔 {len(alerts)} changement(s) de zone] "
+                         "depuis le dernier relevé")
+        left, right = st.columns([7, 2])
+        left.markdown(summary_line)
+        with right.popover("Voir le détail"):
+            for t, old, new in sorted(alerts, key=lambda x: x[2]):
+                st.markdown(f"- **{display_name(t)}** : "
+                            f"{ZONE_LABELS.get(old, old)} → {ZONE_LABELS.get(new, new)}")
+            if st.button("📌 Marquer comme vu (figer l'état actuel)"):
+                save_snapshot(zm)
+                st.rerun()
+    else:
+        st.markdown(summary_line)
 
     settings = load_settings()
     gallery = settings.setdefault("gallery", {})
-    cols_choice = st.selectbox(
-        "Vignettes par ligne", [1, 2, 3, 4],
-        index=[1, 2, 3, 4].index(int(gallery.get("cols_per_row", 2))),
-        format_func=lambda n: f"{n} par ligne")
+    page_size = 12 if int(gallery.get("cols_per_row", 2)) >= 2 else 8
+    many = len(tickers) > 12
+    pages = ((len(tickers) + page_size - 1) // page_size) if many else 1
+
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        cols_choice = st.selectbox(
+            "Vignettes par ligne", [1, 2, 3, 4],
+            index=[1, 2, 3, 4].index(int(gallery.get("cols_per_row", 2))),
+            format_func=lambda n: f"{n} par ligne")
+    with c2:
+        display_mode = (st.radio("Affichage", ["Graphiques", "Tableau compact"],
+                                 horizontal=True) if many else "Graphiques")
+    with c3:
+        page = (st.selectbox("Page", range(1, pages + 1),
+                             format_func=lambda p: f"Page {p} / {pages}")
+                if pages > 1 else 1)
     cols_per_row = int(cols_choice)
     if cols_per_row != gallery.get("cols_per_row"):
         gallery["cols_per_row"] = cols_per_row
@@ -1217,24 +1236,12 @@ def view_gallery() -> None:
     # de contenu), ratio ~0.55, avec un plancher pour rester lisible.
     chart_height = max(170, int(1050 / cols_per_row * 0.55))
 
-    if len(tickers) > 12:
-        display_mode = st.radio("Affichage", ["Graphiques", "Tableau compact"],
-                                horizontal=True)
-        page_size = 12 if cols_per_row >= 2 else 8
-        pages = (len(tickers) + page_size - 1) // page_size
-    else:
-        display_mode = "Graphiques"
-        pages = 1
-
     if display_mode == "Tableau compact":
         show_table(tickers, zm, key_prefix="galerie")
         return
 
-    shown = tickers
-    if pages > 1:
-        page = st.selectbox("Page", range(1, pages + 1),
-                            format_func=lambda p: f"Page {p} / {pages}")
-        shown = tickers[(page - 1) * page_size: page * page_size]
+    shown = (tickers[(page - 1) * page_size: page * page_size]
+             if pages > 1 else tickers)
 
     for i in range(0, len(shown), cols_per_row):
         cols = st.columns(cols_per_row)
@@ -1258,7 +1265,7 @@ def view_gallery() -> None:
                                            "faible": "🐢"}.get(profile[0], "")
                                          if (profile := growth_class(info)) else "")
                         st.caption(
-                            f"**{display_name(ticker)}** "
+                            f"**{display_name(ticker)}** ({ticker}) "
                             f"<span style='color:#f1c40f;font-size:1.05rem'>★</span>"
                             f"<span style='color:{score_color(score, max_score)};"
                             f"font-weight:700'>{score}/{max_score}</span>"
@@ -1285,7 +1292,8 @@ def view_gallery() -> None:
                                                    supports=compute_supports(
                                                        df, st.session_state.get("supports_mode"))),
                                     use_container_width=True, height=chart_height, theme=None)
-                    st.caption(channel_caption(summary, st.session_state.get("years_label", "10 ans")),
+                    st.caption(channel_caption(summary, st.session_state.get("years_label", "10 ans"),
+                                               compact=True),
                                unsafe_allow_html=True)
         if i + cols_per_row < len(tickers):
             st.write("")
