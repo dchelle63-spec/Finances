@@ -80,7 +80,7 @@ def save_lists(lists: dict[str, list[str]]) -> None:
     load_lists.clear()
 
 
-PERIOD_OPTIONS = {"10 ans": 10, "20 ans": 20, "30 ans": 30, "Max": None}
+PERIOD_OPTIONS = {"Max": None}
 MAX_HISTORY_DAYS = 12500
 
 
@@ -1426,11 +1426,10 @@ def view_settings() -> None:
 def main() -> None:
     st.sidebar.title("Screener PEA / PEA-PME")
     st.sidebar.caption(f"{len(all_ticker_names())} valeurs suivies")
-    years_label = st.sidebar.selectbox("Fenêtre du canal", list(PERIOD_OPTIONS))
-    st.session_state["years"] = PERIOD_OPTIONS[years_label]
-    st.session_state["years_label"] = years_label
     st.session_state["show_events"] = st.sidebar.checkbox(
         "Marquer les annonces (résultats, dividendes)", value=True)
+    st.session_state["years"] = None
+    st.session_state["years_label"] = "Max"
     if st.sidebar.button("🔄 Actualiser les données", use_container_width=True):
         st.cache_data.clear()
         diskcache.clear()
