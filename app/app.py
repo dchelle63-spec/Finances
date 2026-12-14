@@ -1046,15 +1046,17 @@ def view_gallery() -> None:
     settings = load_settings()
     gallery = settings.setdefault("gallery", {})
     c_height, c_cols = st.columns(2)
-    chart_height = c_height.slider("Hauteur des graphiques (px)", 260, 700,
+    chart_height = c_height.slider("Hauteur des graphiques (px)", 200, 700,
                                    int(gallery.get("chart_height", 430)), 10)
-    cols_per_row = c_cols.slider("Colonnes par ligne", 1, 3,
+    cols_per_row = c_cols.slider("Colonnes par ligne", 1, 4,
                                  int(gallery.get("cols_per_row", 2)))
     if (chart_height != gallery.get("chart_height")
             or cols_per_row != gallery.get("cols_per_row")):
         gallery["chart_height"] = chart_height
         gallery["cols_per_row"] = cols_per_row
         save_settings(settings)
+    st.caption("Miniatures : 3-4 colonnes avec une hauteur de ~250 px gardent "
+               "de bonnes proportions. Réglages mémorisés automatiquement.")
 
     if len(tickers) > 12:
         display_mode = st.radio("Affichage", ["Graphiques", "Tableau compact"],
