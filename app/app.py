@@ -6,6 +6,7 @@ Lancement depuis la racine du projet :
 
 import json
 import sys
+import urllib.request
 from pathlib import Path
 
 import pandas as pd
@@ -128,7 +129,8 @@ def get_logo(ticker: str) -> str | None:
         return None
     try:
         domain = site.split("//")[1].split("/")[0].replace("www.", "")
-        return f"https://www.google.com/s2/favicons?domain={domain}&sz=64"
+        url = f"https://www.google.com/s2/favicons?domain={domain}&sz=64"
+        return urllib.request.urlopen(url, timeout=8).read()
     except Exception:  # noqa: BLE001
         return None
 
@@ -218,9 +220,9 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
                                  line=dict(width=2.4, color="#7b241c")))
 
     fig.add_trace(go.Scatter(x=df["date"], y=df["trend"], name="Régression",
-                             line=dict(width=1.5, dash="dash", color="#e94560")))
+                             line=dict(width=1.2, dash="dash", color="#e94560")))
     fig.add_trace(go.Scatter(x=df["date"], y=df["close"], name="Cours",
-                             line=dict(width=1.2, color="#1a1a2e"),
+                             line=dict(width=0.8, color="#1a1a2e"),
                              hovertemplate="%{x|%d/%m/%Y} : %{y:.2f} €<extra></extra>"))
 
     if events:
@@ -246,11 +248,9 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
     fig.update_layout(
         title=f"{name} ({ticker}) — {label}",
         yaxis=dict(type="log", title="Cours (log)"),
-        images=[dict(source=get_logo(ticker) or "", xref="paper", yref="paper",
-                     x=0.995, y=1.03, sizex=0.055, sizey=0.055,
-                     xanchor="right", yanchor="top", layer="above")] if get_logo(ticker) else [],
-        height=560, margin=dict(l=20, r=20, t=60, b=20),
-        legend=dict(orientation="h", yanchor="bottom", y=1.0, font=dict(size=11)),
+        height=560, margin=dict(l=20, r=20, t=60, b=90),
+        legend=dict(orientation="h", yanchor="top", y=-0.12,
+                    font=dict(size=11), tracegroupgap=4),
         hovermode="x unified",
     )
     return fig
@@ -439,6 +439,13 @@ def view_gallery() -> None:
         cols = st.columns(cols_per_row)
         for col, ticker in zip(cols, tickers[i:i + cols_per_row]):
             with col:
+                logo = get_logo(ticker)
+                if logo:
+                    head_logo, head_name = st.columns([1, 12])
+                    with head_logo:
+                        st.image(logo, width=30)
+                    with head_name:
+                        st.caption(f"**{display_name(ticker)}**")
                 df = get_channel(ticker, st.session_state.get("years"))
                 if df is None or df.empty:
                     st.warning(f"{display_name(ticker)} ({ticker}) : données indisponibles")
