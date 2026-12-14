@@ -21,6 +21,20 @@ DEFAULTS = {
         "extreme_high": "#e74c3c",
     },
     "growth": {"hyper_min": 20.0, "growth_min": 5.0},
+    "colors_rules": {"good": "#2ecc71", "mid": "#f1c40f", "bad": "#e74c3c"},
+    "colors_consensus": {
+        "strong_buy": "#1e8449", "buy": "#2ecc71", "hold": "#f1c40f",
+        "underperform": "#e67e22", "sell": "#e74c3c",
+    },
+    "metric_rules": {
+        "marge_op": {"good": 10.0, "bad": 5.0},
+        "roe": {"good": 12.0, "bad": 8.0},
+        "rendement": {"good": 3.0, "bad": 1.0},
+        "croissance": {"good": 10.0, "bad": 0.0},
+        "pe": {"good": 15.0, "bad": 25.0},
+        "dette": {"good": 50.0, "bad": 120.0},
+        "beta": {"good": 0.8, "bad": 1.2},
+    },
 }
 
 

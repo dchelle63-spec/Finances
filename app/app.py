@@ -141,6 +141,47 @@ REC_FR = {
     "sell": "Vente",
 }
 
+RULE_DEFS = [
+    ("Marge op. (%)", "marge_op", True),
+    ("ROE (%)", "roe", True),
+    ("Rendement (%)", "rendement", True),
+    ("Croissances (%)", "croissance", True),
+    ("P/E", "pe", False),
+    ("Dette/FP (%)", "dette", False),
+    ("Bêta", "beta", False),
+]
+
+RULE_DEFAULTS = {"marge_op": {"good": 10.0, "bad": 5.0},
+                 "roe": {"good": 12.0, "bad": 8.0},
+                 "rendement": {"good": 3.0, "bad": 1.0},
+                 "croissance": {"good": 10.0, "bad": 0.0},
+                 "pe": {"good": 15.0, "bad": 25.0},
+                 "dette": {"good": 50.0, "bad": 120.0},
+                 "beta": {"good": 0.8, "bad": 1.2}}
+
+
+def rule_color(value, rule_key: str, higher_better: bool = True) -> str:
+    """Couleur de lecture d'un indicateur selon les seuils configurés."""
+    settings = load_settings()
+    if value is None or pd.isna(value):
+        return "#555555"
+    rule = settings["metric_rules"].get(rule_key, {})
+    good, bad = rule.get("good"), rule.get("bad")
+    if good is None or bad is None:
+        return "#555555"
+    colors = settings["colors_rules"]
+    if higher_better:
+        if value >= good:
+            return colors["good"]
+        if value <= bad:
+            return colors["bad"]
+    else:
+        if value <= good:
+            return colors["good"]
+        if value >= bad:
+            return colors["bad"]
+    return colors["mid"]
+
 
 def consensus_caption(info: dict, price: float | None) -> str | None:
     rec = info.get("recommendationKey")
@@ -150,12 +191,64 @@ def consensus_caption(info: dict, price: float | None) -> str | None:
         return None
     parts = []
     if rec:
-        parts.append(f"Consensus analystes : **{REC_FR.get(rec, rec)}**")
+        color = load_settings()["colors_consensus"].get(rec, "#555555")
+        parts.append(f"Consensus analystes : "
+                     f"<span style='color:{color};font-weight:600'>"
+                     f"{REC_FR.get(rec, rec)}</span>")
     if target and price:
         parts.append(f"objectif moyen **{target:.2f} €** ({(target / price - 1) * 100:+.0f} %)")
     if n_analysts:
         parts.append(f"{n_analysts} analystes")
     return " · ".join(parts)
+
+
+def style_table(df: pd.DataFrame):
+    """Colore les cellules des colonnes d'indicateurs selon les règles."""
+    styler = df.style
+    if not len(df):
+        return styler
+    for col, key, higher_better in [(c, k, h) for _, k, h in RULE_DEFS
+                                    for c in _columns_for_rule(k)]:
+        if col in df:
+            styler = _style_map(styler, col,
+                                lambda v, k=key, h=higher_better:
+                                f"color: {rule_color(v, k, h)}")
+    if "Potentiel %" in df:
+        colors = load_settings()["colors_rules"]
+        styler = _style_map(styler, "Potentiel %",
+                            lambda v: (f"color: {colors['good']}" if v is not None
+                                       and not pd.isna(v) and v > 0 else
+                                       f"color: {colors['bad']}" if v is not None
+                                       and not pd.isna(v) else "color: #555555"))
+    if "Consensus" in df:
+        cmap = load_settings()["colors_consensus"]
+        fr_to_key = {v: k for k, v in REC_FR.items()}
+        styler = _style_map(styler, "Consensus",
+                            lambda v: (f"color: {cmap[fr_to_key[v]]};font-weight:600"
+                                       if v in fr_to_key else "color: #555555"))
+    return styler
+
+
+def _columns_for_rule(key: str) -> list[str]:
+    return {
+        "pe": ["P/E"], "dette": ["Dette/FP"], "beta": ["Bêta"],
+        "marge_op": ["Marge op. %"], "roe": ["ROE %"],
+        "rendement": ["Rendement %"],
+        "croissance": ["Croissance CA %", "Croissance bénéf. %"],
+    }.get(key, [])
+
+
+def _style_map(styler, subset, func):
+    if hasattr(styler, "map"):
+        return styler.map(func, subset=subset)
+    return styler.applymap(func, subset=subset)
+
+
+def show_table(tickers: list[str], zm: dict) -> None:
+    with st.spinner("Chargement des fondamentaux..."):
+        rows = fundamentals_rows(tickers, zm)
+    st.dataframe(style_table(pd.DataFrame(rows)), hide_index=True,
+                 use_container_width=True, height=min(800, 40 * len(rows) + 60))
 
 
 def get_logo(ticker: str) -> bytes | None:
@@ -443,13 +536,24 @@ def metric_row(info: dict, summary: dict, df: pd.DataFrame) -> None:
     label = "Cours actuel" if info.get("currentPrice") or info.get("regularMarketPrice") \
         else "Dernier cours connu"
     cols[0].metric(label, fmt(price) + (" €" if price else ""), delta=delta)
-    cols[1].metric("Bêta", fmt(info.get("beta")))
-    colored_metric(cols[2], "P/E (même zone que le cours)",
+    colored_metric(cols[1], "Bêta", fmt(info.get("beta")),
+                   rule_color(info.get("beta"), "beta", higher_better=False))
+    colored_metric(cols[2], "P/E (couleur = zone du cours)",
                    fmt(info.get("trailingPE"), digits=1), zcolor)
-    cols[3].metric("Rendement", fmt(info.get("dividendYield") / 100 if info.get("dividendYield") else None, pct=True))
-    cols[4].metric("Dette / FP", fmt(info.get("debtToEquity"), digits=0))
-    cols[5].metric("Marge op.", fmt(info.get("operatingMargins"), pct=True))
-    cols[6].metric("ROE", fmt(info.get("returnOnEquity"), pct=True))
+    dy = info.get("dividendYield")
+    if dy is not None and dy > 1:
+        dy = dy / 100.0
+    colored_metric(cols[3], "Rendement",
+                   fmt(dy, pct=True) if dy else "—",
+                   rule_color(dy * 100 if dy else None, "rendement"))
+    colored_metric(cols[4], "Dette / FP", fmt(info.get("debtToEquity"), digits=0),
+                   rule_color(info.get("debtToEquity"), "dette", higher_better=False))
+    margin = info.get("operatingMargins")
+    roe = info.get("returnOnEquity")
+    colored_metric(cols[5], "Marge op.", fmt(margin, pct=True),
+                   rule_color(margin * 100 if margin is not None else None, "marge_op"))
+    colored_metric(cols[6], "ROE", fmt(roe, pct=True),
+                   rule_color(roe * 100 if roe is not None else None, "roe"))
     colored_metric(cols[7], "Z-score canal", f"{summary['zscore']:+.2f}", zcolor)
 
 
@@ -516,10 +620,17 @@ def search_tickers(query: str) -> list[str]:
 
 def view_analysis() -> None:
     lists = load_lists()
+    list_filter = st.sidebar.selectbox("Restreindre à une liste",
+                                       ["Toutes les valeurs"] + list(lists))
     query = st.sidebar.text_input("🔎 Rechercher une valeur", placeholder="ticker ou nom...")
     matches = search_tickers(query)
+    if list_filter != "Toutes les valeurs":
+        allowed = set(lists[list_filter])
+        matches = [t for t in matches if t in allowed]
     if not matches:
-        st.sidebar.warning("Aucune valeur ne correspond à la recherche.")
+        st.sidebar.warning("Aucune valeur ne correspond à la recherche" +
+                           (f" dans « {list_filter} »."
+                            if list_filter != "Toutes les valeurs" else "."))
         return
     labels = [f"{t} — {display_name(t)}" for t in matches]
     choice = st.sidebar.selectbox("Valeur analysée", labels, index=0)
@@ -568,7 +679,7 @@ def view_analysis() -> None:
         price = float(df["close"].iloc[-1])
     consensus = consensus_caption(info, price)
     if consensus:
-        st.caption(consensus)
+        st.caption(consensus, unsafe_allow_html=True)
     events = get_events(ticker) if st.session_state.get("show_events", True) else None
     st.plotly_chart(channel_figure(df, ticker, summary, events),
                     use_container_width=True, height=560, theme=None)
@@ -648,13 +759,20 @@ def view_gallery() -> None:
                    "les valeurs de TOUTES les listes suivies dans la zone choisie.")
     else:
         tickers = list(lists[chosen])
-        selected_zones = st.multiselect("Filtrer par zone", list(ZONE_LABELS),
-                                        format_func=lambda k: ZONE_LABELS[k])
-        min_trend = st.slider("Tendance minimale (%/an)", -50.0, 50.0, -50.0, 1.0)
-        selected_growth = st.multiselect("Filtrer par profil de croissance",
-                                         list(GROWTH_LABELS),
-                                         format_func=lambda k: GROWTH_LABELS[k])
-        if selected_zones or selected_growth or min_trend > -50.0:
+        n_all = len(tickers)
+        selected_zones = selected_growth = []
+        min_trend = -50.0
+        with st.expander("🔎 Filtres (zone, tendance, croissance)"):
+            f1, f2, f3 = st.columns(3)
+            selected_zones = f1.multiselect("Zone", list(ZONE_LABELS),
+                                            format_func=lambda k: ZONE_LABELS[k])
+            min_trend = f2.slider("Tendance minimale (%/an)", -50.0, 50.0, -50.0, 1.0)
+            selected_growth = f3.multiselect("Profil de croissance",
+                                             list(GROWTH_LABELS),
+                                             format_func=lambda k: GROWTH_LABELS[k])
+        n_active = (len(selected_zones) + len(selected_growth)
+                    + (1 if min_trend > -50.0 else 0))
+        if n_active:
             def visible(t: str) -> bool:
                 e = zm.get(t)
                 if not e:
@@ -669,6 +787,8 @@ def view_gallery() -> None:
                         return False
                 return True
             tickers = [t for t in tickers if visible(t)]
+            st.caption(f"**{len(tickers)}** valeur(s) affichée(s) sur {n_all} "
+                       f"· {n_active} filtre(s) actif(s)")
 
     counts: dict[str, int] = {}
     for t in tickers:
@@ -712,10 +832,7 @@ def view_gallery() -> None:
         pages = 1
 
     if display_mode == "Tableau compact":
-        with st.spinner("Chargement des fondamentaux..."):
-            st.dataframe(pd.DataFrame(fundamentals_rows(tickers, zm)),
-                         hide_index=True, use_container_width=True,
-                         height=min(800, 40 * len(tickers) + 60))
+        show_table(tickers, zm)
         return
 
     shown = tickers
@@ -799,19 +916,23 @@ def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
 def view_manage() -> None:
     lists = load_lists()
     chosen = st.selectbox("Liste gérée", list(lists))
-    col1, col2, col3 = st.columns(3)
-    new_name = col1.text_input("Renommer la liste en", placeholder="nouveau nom...")
-    if col1.button("Renommer") and new_name.strip():
+    c_new, c_btn = st.columns([4, 1])
+    create_name = c_new.text_input("Créer une liste", label_visibility="collapsed",
+                                   placeholder="Nom de la nouvelle liste…")
+    if c_btn.button("➕ Créer", use_container_width=True) and create_name.strip() \
+            and create_name.strip() not in lists:
+        lists[create_name.strip()] = []
+        save_lists(lists)
+        st.rerun()
+    c_ren, c_ok, c_del = st.columns([4, 1, 1])
+    new_name = c_ren.text_input("Renommer la liste", label_visibility="collapsed",
+                                placeholder=f"Nouveau nom pour « {chosen} »…")
+    if c_ok.button("✏️ Renommer", use_container_width=True) and new_name.strip():
         lists[new_name.strip()] = lists.pop(chosen)
         save_lists(lists)
         st.rerun()
-    if col2.button(f"Supprimer « {chosen} »"):
+    if c_del.button(f"🗑️ Supprimer", use_container_width=True):
         del lists[chosen]
-        save_lists(lists)
-        st.rerun()
-    create_name = col3.text_input("Créer une liste", placeholder="ex: Valeurs défensives")
-    if col3.button("Créer") and create_name.strip() and create_name.strip() not in lists:
-        lists[create_name.strip()] = []
         save_lists(lists)
         st.rerun()
 
@@ -834,11 +955,7 @@ def view_manage() -> None:
     if not lists[chosen]:
         st.info("Liste vide.")
         return
-    with st.spinner("Chargement des fondamentaux..."):
-        zm = zone_map(st.session_state.get("years"))
-        rows = fundamentals_rows(lists[chosen], zm)
-    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True,
-                 height=min(800, 40 * len(rows) + 60))
+    show_table(lists[chosen], zone_map(st.session_state.get("years")))
 
 
 def view_settings() -> None:
@@ -868,6 +985,40 @@ def view_settings() -> None:
                                            5.0, 50.0, float(s["growth"]["hyper_min"]), 1.0)
     s["growth"]["growth_min"] = col2.slider("📈 Croissance à partir de (%/an)",
                                             0.0, 20.0, float(s["growth"]["growth_min"]), 1.0)
+
+    st.subheader("Couleurs de lecture des indicateurs")
+    cr = s.setdefault("colors_rules", {})
+    col1, col2, col3 = st.columns(3)
+    cr["good"] = col1.color_picker("Bonne valeur", cr.get("good", "#2ecc71"),
+                                   key="rule_good")
+    cr["mid"] = col2.color_picker("Moyenne", cr.get("mid", "#f1c40f"),
+                                  key="rule_mid")
+    cr["bad"] = col3.color_picker("Mauvaise valeur", cr.get("bad", "#e74c3c"),
+                                  key="rule_bad")
+
+    st.subheader("Couleurs du consensus analystes")
+    cc = s.setdefault("colors_consensus", {})
+    cols = st.columns(5)
+    for i, (key, label) in enumerate(REC_FR.items()):
+        cc[key] = cols[i].color_picker(label, cc.get(key, "#555555"),
+                                       key=f"cons_{key}")
+
+    st.subheader("Seuils de lecture des indicateurs")
+    st.caption("« Bon » = valeur considérée comme bonne (couleur verte), "
+               "« mauvais » = préoccupante (rouge), entre les deux : jaune.")
+    mr = s.setdefault("metric_rules", {})
+    for label, key, higher_better in RULE_DEFS:
+        rule = mr.setdefault(key, dict(RULE_DEFAULTS[key]))
+        c1, c2, c3 = st.columns([2, 1, 1])
+        c1.markdown(f"**{label}**")
+        rule["good"] = c2.number_input(
+            "bon ≥" if higher_better else "bon ≤",
+            value=float(rule.get("good", RULE_DEFAULTS[key]["good"])),
+            key=f"rule_{key}_good")
+        rule["bad"] = c3.number_input(
+            "mauvais <" if higher_better else "mauvais ≥",
+            value=float(rule.get("bad", RULE_DEFAULTS[key]["bad"])),
+            key=f"rule_{key}_bad")
 
     if st.button("💾 Enregistrer les réglages"):
         save_settings(s)
