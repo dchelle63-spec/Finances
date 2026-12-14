@@ -120,19 +120,20 @@ Autres fonctionnalités :
   valeurs qui ont changé de zone ; bouton « Marquer comme vu » pour
   figer l'état.
 - **Galerie** : au-delà de 12 valeurs, choix entre graphiques paginés
-  (12 par page) et tableau compact des fondamentaux. Taille des graphiques
-  (hauteur) et nombre de colonnes par ligne réglables sur place, et
-  **mémorisés automatiquement** dans `data/settings.json` ; chaque vignette
-  propose un lien « Ouvrir l'analyse dans un nouvel onglet ».
+  (12 par page) et tableau compact des fondamentaux. Nombre de vignettes
+  par ligne réglable (1 à 4, via une liste, mémorisé automatiquement) ;
+  la hauteur des graphiques est proportionnelle à la largeur. Chaque
+  vignette propose un lien « ↗ » pour ouvrir l'analyse dans un nouvel
+  onglet.
 - **Tableaux filtrables** : au-dessus de chaque colonne, un filtre texte
   (« contient ») ; sur les colonnes numériques, comparaisons `>`, `>=`,
   `<`, `<=`, `=` (ex. « >15 »). Bouton « Effacer les filtres ». Les
   pourcentages (rendement, marges, ROE, payout) sont affichés avec une
   décimale et le signe %.
 
-Les logos des sociétés sont téléchargés (favicon Google, puis
-DuckDuckGo, puis Clearbit) et mis en cache dans `data/logos/` ; à défaut,
-un badge avec les initiales de la valeur est affiché.
+Le **logo officiel** des sociétés est recherché via Clearbit (à partir du
+site officiel connu de Yahoo) et mis en cache dans `data/logos/` ; s'il
+est indisponible, rien n'est affiché (pas de logo de remplacement).
 
 Les données d'une valeur manquante sont importées automatiquement au
 premier affichage.

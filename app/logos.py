@@ -1,9 +1,12 @@
-"""Logos de sociétés : favicon multi-sources avec cache disque local.
+"""Logo officiel des sociétés via Clearbit (domaine du site officiel).
 
-Sources essayées dans l'ordre (Google favicon, DuckDuckGo, Clearbit) ;
-le résultat est mis en cache dans data/logos/ pour ne pas re-télécharger
-à chaque session. Un fichier `.miss` évite de retenter en boucle les
-valeurs sans site connu.
+Contrairement aux favicons (Google/DuckDuckGo), Clearbit renvoie le vrai
+logo de la société. Résultat mis en cache dans data/logos/ ; un fichier
+`.miss` évite de retenter en boucle les sociétés sans site connu ou sans
+logo référencé — dans ce cas rien n'est affiché.
+
+Les anciens caches de favicons ({ticker}.png) sont ignorés : le nom de
+cache inclut le suffixe _logo.
 """
 
 import urllib.request
@@ -11,11 +14,8 @@ from pathlib import Path
 
 LOGO_DIR = Path(__file__).resolve().parent.parent / "data" / "logos"
 
-SOURCES = [
-    "https://www.google.com/s2/favicons?domain={domain}&sz=128",
-    "https://icons.duckduckgo.com/ip3/{domain}.ico",
-    "https://logo.clearbit.com/{domain}",
-]
+SOURCE = "https://logo.clearbit.com/{domain}?size=128"
+REQUEST_TIMEOUT = 8
 
 
 def domain_of(website: str | None) -> str | None:
@@ -31,23 +31,24 @@ def domain_of(website: str | None) -> str | None:
 def fetch_logo_bytes(ticker: str, website: str | None) -> bytes | None:
     stem = ticker.replace(".", "_")
     LOGO_DIR.mkdir(parents=True, exist_ok=True)
-    cache = LOGO_DIR / f"{stem}.png"
+    cache = LOGO_DIR / f"{stem}_logo.png"
     if cache.exists():
         return cache.read_bytes()
-    miss = LOGO_DIR / f"{stem}.miss"
+    miss = LOGO_DIR / f"{stem}_logo.miss"
     if miss.exists():
         return None
     domain = domain_of(website)
     if not domain:
         miss.write_text("")
         return None
-    for pattern in SOURCES:
-        try:
-            data = urllib.request.urlopen(pattern.format(domain=domain), timeout=8).read()
-        except Exception:  # noqa: BLE001
-            continue
-        if data and len(data) > 120:
-            cache.write_bytes(data)
-            return data
+    try:
+        data = urllib.request.urlopen(SOURCE.format(domain=domain),
+                                      timeout=REQUEST_TIMEOUT).read()
+    except Exception:  # noqa: BLE001
+        miss.write_text("")
+        return None
+    if data and len(data) > 120:
+        cache.write_bytes(data)
+        return data
     miss.write_text("")
     return None

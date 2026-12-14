@@ -13,7 +13,7 @@ SETTINGS_FILE = Path(__file__).resolve().parent.parent / "data" / "settings.json
 DEFAULTS = {
     "strong_sigma": 1.0,
     "extreme_sigma": 2.0,
-    "gallery": {"chart_height": 430, "cols_per_row": 2},
+    "gallery": {"cols_per_row": 2},
     "eodhd_api_key": "",
     "colors": {
         "extreme_low": "#e74c3c",

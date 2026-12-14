@@ -344,20 +344,11 @@ def get_logo(ticker: str) -> bytes | None:
         return None
 
 
-def logo_or_badge(ticker: str, width: int = 30) -> None:
-    """Logo si disponible, sinon badge rond avec les initiales de la valeur."""
+def company_logo(ticker: str, width: int = 30) -> None:
+    """Logo officiel de la société si disponible, sinon rien."""
     logo = get_logo(ticker)
     if logo:
         st.image(logo, width=width)
-        return
-    words = [w for w in display_name(ticker).split() if len(w) > 1]
-    initials = "".join(w[0] for w in words[:2]).upper() or ticker[:2].upper()
-    size = width + 12
-    st.markdown(
-        f"<div style='width:{size}px;height:{size}px;border-radius:50%;"
-        f"background:#2d4059;color:#fff;display:flex;align-items:center;"
-        f"justify-content:center;font-size:{max(10, width // 3)}px;"
-        f"font-weight:700'>{initials}</div>", unsafe_allow_html=True)
 
 
 ZONE_LABELS = {
@@ -883,7 +874,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
 
     head_logo, head_title = st.columns([1, 22])
     with head_logo:
-        logo_or_badge(ticker, 44)
+        company_logo(ticker, 44)
     with head_title:
         profile = growth_class(info)
         badge = f" · {profile[1]}" if profile else ""
@@ -1045,18 +1036,15 @@ def view_gallery() -> None:
 
     settings = load_settings()
     gallery = settings.setdefault("gallery", {})
-    c_height, c_cols = st.columns(2)
-    chart_height = c_height.slider("Hauteur des graphiques (px)", 200, 700,
-                                   int(gallery.get("chart_height", 430)), 10)
-    cols_per_row = c_cols.slider("Colonnes par ligne", 1, 4,
-                                 int(gallery.get("cols_per_row", 2)))
-    if (chart_height != gallery.get("chart_height")
-            or cols_per_row != gallery.get("cols_per_row")):
-        gallery["chart_height"] = chart_height
+    cols_choice = st.selectbox(
+        "Vignettes par ligne", [1, 2, 3, 4],
+        index=[1, 2, 3, 4].index(int(gallery.get("cols_per_row", 2))),
+        format_func=lambda n: f"{n} par ligne")
+    cols_per_row = int(cols_choice)
+    if cols_per_row != gallery.get("cols_per_row"):
         gallery["cols_per_row"] = cols_per_row
         save_settings(settings)
-    st.caption("Miniatures : 3-4 colonnes avec une hauteur de ~250 px gardent "
-               "de bonnes proportions. Réglages mémorisés automatiquement.")
+    chart_height = max(160, int(880 / cols_per_row * 0.62))
 
     if len(tickers) > 12:
         display_mode = st.radio("Affichage", ["Graphiques", "Tableau compact"],
@@ -1084,7 +1072,7 @@ def view_gallery() -> None:
                 with st.container(border=True):
                     head_logo, head_name, head_link = st.columns([1, 12, 1])
                     with head_logo:
-                        logo_or_badge(ticker, 30)
+                        company_logo(ticker, 30)
                     with head_name:
                         info = get_info(ticker)
                         profile = growth_class(info)
