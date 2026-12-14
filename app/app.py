@@ -375,7 +375,7 @@ def view_analysis() -> None:
     events = get_events(ticker) if st.session_state.get("show_events", True) else None
     st.plotly_chart(channel_figure(df, ticker, summary, events), use_container_width=True)
     upcoming = []
-    if events.get("next_earnings"):
+    if events and events.get("next_earnings"):
         upcoming.append(f"Prochains résultats : {events['next_earnings'].strftime('%d/%m/%Y')}")
     if events.get("ex_dividend"):
         upcoming.append(f"Prochain détachement : {events['ex_dividend'].strftime('%d/%m/%Y')}")
