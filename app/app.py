@@ -223,12 +223,6 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
                              line=dict(width=1.2, color="#1a1a2e"),
                              hovertemplate="%{x|%d/%m/%Y} : %{y:.2f} €<extra></extra>"))
 
-    fig.add_annotation(x=df["date"].iloc[-1], y=df["close"].iloc[-1],
-                       text=f"{df['close'].iloc[-1]:.2f} €", showarrow=True,
-                       arrowhead=2, arrowsize=0.8, ax=46, ay=-26,
-                       bgcolor="rgba(255,255,255,0.9)", bordercolor="#1a1a2e",
-                       font=dict(size=11, color="#1a1a2e"))
-
     if events:
         lo, hi = df["date"].min(), df["date"].max()
         marked = [(d, _price_at(df, d)) for d in events.get("earnings", [])
@@ -285,7 +279,7 @@ def colored_metric(col, label: str, value: str, color: str) -> None:
         f"</div>", unsafe_allow_html=True)
 
 
-def metric_row(info: dict, summary: dict) -> None:
+def metric_row(info: dict, summary: dict, df: pd.DataFrame) -> None:
     zone = current_zone(summary["zscore"])
     _, zone_color = ZONE_LABELS[zone]
 
@@ -297,10 +291,15 @@ def metric_row(info: dict, summary: dict) -> None:
     cols = st.columns(8)
     price = info.get("currentPrice") or info.get("regularMarketPrice")
     prev = info.get("previousClose")
+    if price is None and not df.empty:
+        price = float(df["close"].iloc[-1])
+        prev = float(df["close"].iloc[-2]) if len(df) > 1 else None
     delta = None
     if price and prev:
         delta = f"{(price / prev - 1) * 100:+.2f} %"
-    cols[0].metric("Cours actuel", fmt(price) + (" €" if price else ""), delta=delta)
+    label = "Cours actuel" if info.get("currentPrice") or info.get("regularMarketPrice") \
+        else "Dernier cours connu"
+    cols[0].metric(label, fmt(price) + (" €" if price else ""), delta=delta)
     cols[1].metric("Bêta", fmt(info.get("beta")))
     colored_metric(cols[2], "P/E (même zone que le cours)",
                    fmt(info.get("trailingPE"), digits=1), zone_color)
@@ -371,10 +370,10 @@ def view_analysis() -> None:
             st.subheader(f"{display_name(ticker)} ({ticker})")
     else:
         st.subheader(f"{display_name(ticker)} ({ticker})")
-    metric_row(info, summary)
+    metric_row(info, summary, df)
     events = get_events(ticker) if st.session_state.get("show_events", True) else None
     st.plotly_chart(channel_figure(df, ticker, summary, events),
-                    use_container_width=True, theme=None)
+                    use_container_width=True, height=560, theme=None)
     upcoming = []
     if events and events.get("next_earnings"):
         upcoming.append(f"Prochains résultats : {events['next_earnings'].strftime('%d/%m/%Y')}")
@@ -447,7 +446,7 @@ def view_gallery() -> None:
                 summary = channel_summary(df)
                 events = get_events(ticker) if st.session_state.get("show_events", True) else None
                 st.plotly_chart(channel_figure(df, ticker, summary, events),
-                                use_container_width=True, theme=None)
+                                use_container_width=True, height=430, theme=None)
                 st.caption(channel_caption(summary, st.session_state.get("years_label", "10 ans")),
                            unsafe_allow_html=True)
 
