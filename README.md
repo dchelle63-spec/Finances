@@ -18,6 +18,12 @@ investissement.
 pip install -r requirements.txt
 ```
 
+Sous Windows, si `pip` n'est pas reconnu :
+
+```bat
+python -m pip install -r requirements.txt
+```
+
 ## Usage
 
 ```bash
