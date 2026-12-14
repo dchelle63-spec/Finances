@@ -15,6 +15,7 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from analysis.regression import channel_summary, regression_channel  # noqa: E402
+from analysis.screener import quick_score  # noqa: E402
 from app.logos import fetch_logo_bytes  # noqa: E402
 from app.settings import load_settings, save_settings  # noqa: E402
 from config.universe import UNIVERSE  # noqa: E402
@@ -25,6 +26,7 @@ from importer.store import DataStore  # noqa: E402
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 LISTS_FILE = DATA_DIR / "lists.json"
 WATCHLISTS_FILE = DATA_DIR / "watchlists.json"
+SNAPSHOT_FILE = DATA_DIR / "zones_snapshot.json"
 
 st.set_page_config(page_title="Screener PEA", page_icon=":chart:", layout="wide")
 
@@ -214,6 +216,58 @@ def zone_map(years) -> dict:
         out[t] = {"zone": current_zone(s["zscore"]), "zscore": s["zscore"],
                   "trend": s["annual_trend_pct"]}
     return out
+
+
+def load_snapshot() -> dict:
+    if SNAPSHOT_FILE.exists():
+        return json.loads(SNAPSHOT_FILE.read_text())
+    return {}
+
+
+def save_snapshot(zm: dict) -> None:
+    SNAPSHOT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    SNAPSHOT_FILE.write_text(json.dumps({t: e["zone"] for t, e in zm.items()},
+                                        ensure_ascii=False))
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_pe_history(ticker: str) -> pd.Series | None:
+    """EPS dilués annuels (Yahoo, ~4 derniers exercices), index = date d'exercice."""
+    try:
+        stmts = fundamentals.fetch_annual_statements(ticker)
+        stmt = stmts.get("income_statement")
+        if stmt is None or stmt.empty or "Diluted EPS" not in stmt.index:
+            return None
+        row = stmt.loc["Diluted EPS"]
+        eps = pd.Series({pd.Timestamp(k): float(v) for k, v in row.items()
+                         if v is not None and pd.notna(v)}).dropna()
+        return eps.sort_index() if len(eps) >= 2 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def pe_figure(df: pd.DataFrame, eps: pd.Series) -> tuple[go.Figure, float, float]:
+    """P/E reconstitué = cours / EPS annuel maintenu jusqu'au résultat suivant."""
+    prices = df.set_index("date")["close"]
+    grid = eps.index.union(prices.index)
+    eps_daily = eps.reindex(grid).ffill().reindex(prices.index)
+    pe = (prices / eps_daily).dropna()
+    pe = pe[(pe > 0) & (pe < 200)]
+    median = float(pe.median())
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=pe.index, y=pe, name="P/E",
+                             line=dict(width=1, color="#1a1a2e"),
+                             hovertemplate="%{x|%d/%m/%Y} : %{y:.1f}<extra></extra>"))
+    fig.add_trace(go.Scatter(x=pe.index, y=[median] * len(pe),
+                             name=f"Médiane : {median:.1f}",
+                             line=dict(dash="dash", width=1.2, color="#e94560")))
+    fig.add_trace(go.Scatter(x=[pe.index[-1]], y=[pe.iloc[-1]], name="P/E actuel",
+                             mode="markers",
+                             marker=dict(size=10, color="#2563eb"),
+                             hovertemplate="P/E actuel : %{y:.1f}<extra></extra>"))
+    fig.update_layout(height=300, margin=dict(l=20, r=20, t=40, b=30),
+                      hovermode="x unified")
+    return fig, float(pe.iloc[-1]), median
 
 
 def _price_at(df: pd.DataFrame, d) -> float | None:
@@ -435,8 +489,33 @@ def view_analysis() -> None:
         upcoming.append(f"Prochain détachement : {events['ex_dividend'].strftime('%d/%m/%Y')}")
     footer = [channel_caption(summary, st.session_state.get("years_label", "10 ans"))]
     footer.extend(upcoming)
+    score, failed = quick_score(info, summary["zscore"])
+    footer.append(f"Score fondamentaux : {score}/6")
     footer.append("Données Yahoo Finance, à recouper avant toute décision.")
     st.caption(" · ".join(footer), unsafe_allow_html=True)
+    with st.expander(f"🎯 Détail du score screener ({score}/6)"):
+        if failed:
+            st.markdown("Critères **non** respectés : " + " · ".join(f"_{f}_" for f in failed))
+        else:
+            st.markdown("Tous les critères sont respectés ✅")
+        st.caption("Bêta ≤ 0,9 · dette/FP ≤ 120 % · marge op. ≥ 8 % · ROE ≥ 8 % · "
+                   "rendement ≥ 3 % · z-score ≤ 0 (décote vs tendance).")
+    with st.expander("📈 Historique du P/E"):
+        eps = get_pe_history(ticker)
+        if eps is None:
+            st.caption("Historique de bénéfices insuffisant chez Yahoo pour "
+                       "reconstituer un P/E pour cette valeur.")
+        else:
+            full = get_prices(ticker, None)
+            if full is None or full.empty:
+                st.caption("Historique de cours indisponible.")
+            else:
+                fig, current_pe, median_pe = pe_figure(full, eps)
+                st.plotly_chart(fig, use_container_width=True, height=300, theme=None)
+                st.caption(f"P/E actuel : {current_pe:.1f} · médiane : {median_pe:.1f} · "
+                           f"P/E = cours / EPS annuel (maintenu jusqu'au résultat suivant). "
+                           f"Historique disponible : {eps.index.min():%Y} à {eps.index.max():%Y} "
+                           f"— Yahoo ne fournit que ~4 exercices, pas 10 ans.")
     with st.expander("Qu'est-ce que la décote extrême ?"):
         st.markdown(
             "Le **z-score** mesure la position du cours par rapport à la droite de "
@@ -516,18 +595,58 @@ def view_gallery() -> None:
         st.info("Aucune valeur ne correspond à la liste / aux filtres actifs.")
         return
 
+    snapshot = load_snapshot()
+    if not snapshot:
+        save_snapshot(zm)
+    else:
+        alerts = [(t, snapshot[t], zm[t]["zone"]) for t in zm
+                  if t in snapshot and snapshot[t] != zm[t]["zone"]]
+        if alerts:
+            with st.expander(f"🔔 {len(alerts)} changement(s) de zone depuis le dernier relevé"):
+                for t, old, new in sorted(alerts, key=lambda x: x[2]):
+                    st.markdown(f"- **{display_name(t)}** : "
+                                f"{ZONE_LABELS.get(old, old)} → {ZONE_LABELS.get(new, new)}")
+                if st.button("📌 Marquer comme vu (figer l'état actuel)"):
+                    save_snapshot(zm)
+                    st.rerun()
+
+    if len(tickers) > 12:
+        display_mode = st.radio("Affichage", ["Graphiques", "Tableau compact"],
+                                horizontal=True)
+        page_size = 12
+        pages = (len(tickers) + page_size - 1) // page_size
+    else:
+        display_mode = "Graphiques"
+        pages = 1
+
+    if display_mode == "Tableau compact":
+        with st.spinner("Chargement des fondamentaux..."):
+            st.dataframe(pd.DataFrame(fundamentals_rows(tickers, zm)),
+                         hide_index=True, use_container_width=True,
+                         height=min(800, 40 * len(tickers) + 60))
+        return
+
+    shown = tickers
+    if pages > 1:
+        page = st.selectbox("Page", range(1, pages + 1),
+                            format_func=lambda p: f"Page {p} / {pages}")
+        shown = tickers[(page - 1) * page_size: page * page_size]
+
     cols_per_row = 2
-    for i in range(0, len(tickers), cols_per_row):
+    for i in range(0, len(shown), cols_per_row):
         cols = st.columns(cols_per_row)
-        for col, ticker in zip(cols, tickers[i:i + cols_per_row]):
+        for col, ticker in zip(cols, shown[i:i + cols_per_row]):
             with col:
                 with st.container(border=True):
                     head_logo, head_name = st.columns([1, 12])
                     with head_logo:
                         logo_or_badge(ticker, 30)
                     with head_name:
-                        profile = growth_class(get_info(ticker))
+                        info = get_info(ticker)
+                        profile = growth_class(info)
                         badge = f" · {profile[1]}" if profile else ""
+                        score, _ = quick_score(info, zm.get(ticker, {}).get("zscore"))
+                        badge += f" · ★ {score}/6"
                         st.caption(f"**{display_name(ticker)}**{badge}")
                     df = get_channel(ticker, st.session_state.get("years"))
                     if df is None or df.empty:
@@ -542,6 +661,42 @@ def view_gallery() -> None:
         if i + cols_per_row < len(tickers):
             st.write("")
             st.divider()
+
+
+def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
+    rows = []
+    for t in tickers:
+        info = get_info(t)
+        profile = growth_class(info)
+        e = zm.get(t, {})
+        price = info.get("currentPrice") or info.get("regularMarketPrice")
+        rev = info.get("revenueGrowth")
+        earn = info.get("earningsGrowth")
+        score, failed = quick_score(info, e.get("zscore"))
+
+        def r(key, digits=1, scale=1.0):
+            v = info.get(key)
+            return round(v * scale, digits) if v is not None else None
+
+        rows.append({
+            "Valeur": f"{display_name(t)} ({t})",
+            "Profil": profile[1] if profile else "—",
+            "Score": f"{score}/6",
+            "Cours (€)": round(price, 2) if price else None,
+            "P/E": r("trailingPE"),
+            "Rendement %": r("dividendYield", scale=100),
+            "Dette/FP": r("debtToEquity", 0),
+            "Marge op. %": r("operatingMargins", scale=100),
+            "ROE %": r("returnOnEquity", scale=100),
+            "Croissance CA %": round(rev * 100, 1) if rev is not None else None,
+            "Croissance bénéf. %": round(earn * 100, 1) if earn is not None else None,
+            "Bêta": r("beta", 2),
+            "Z-score": e.get("zscore"),
+            "Zone": ZONE_LABELS.get(e.get("zone", ""), "—"),
+            "Tendance %/an": e.get("trend"),
+            "Critères manqués": ", ".join(failed) or "—",
+        })
+    return rows
 
 
 def view_manage() -> None:
@@ -584,35 +739,7 @@ def view_manage() -> None:
         return
     with st.spinner("Chargement des fondamentaux..."):
         zm = zone_map(st.session_state.get("years"))
-        rows = []
-        for t in lists[chosen]:
-            info = get_info(t)
-            profile = growth_class(info)
-            e = zm.get(t, {})
-            price = info.get("currentPrice") or info.get("regularMarketPrice")
-            rev = info.get("revenueGrowth")
-            earn = info.get("earningsGrowth")
-
-            def r(key, digits=1, scale=1.0):
-                v = info.get(key)
-                return round(v * scale, digits) if v is not None else None
-
-            rows.append({
-                "Valeur": f"{display_name(t)} ({t})",
-                "Profil": profile[1] if profile else "—",
-                "Cours (€)": round(price, 2) if price else None,
-                "P/E": r("trailingPE"),
-                "Rendement %": r("dividendYield", scale=100),
-                "Dette/FP": r("debtToEquity", 0),
-                "Marge op. %": r("operatingMargins", scale=100),
-                "ROE %": r("returnOnEquity", scale=100),
-                "Croissance CA %": round(rev * 100, 1) if rev is not None else None,
-                "Croissance bénéf. %": round(earn * 100, 1) if earn is not None else None,
-                "Bêta": r("beta", 2),
-                "Z-score": e.get("zscore"),
-                "Zone": ZONE_LABELS.get(e.get("zone", ""), "—"),
-                "Tendance %/an": e.get("trend"),
-            })
+        rows = fundamentals_rows(lists[chosen], zm)
     st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True,
                  height=min(800, 40 * len(rows) + 60))
 

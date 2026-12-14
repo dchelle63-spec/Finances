@@ -67,6 +67,19 @@ Profils de croissance (croissance annuelle du CA, Yahoo) :
 🚀 Hypercroissance ≥ 20 %/an · 📈 Croissance ≥ 5 %/an · 🐢 Croissance
 faible en dessous (seuils modifiables dans Réglages).
 
+Autres fonctionnalités :
+- **Score screener** (0-6) affiché en vue analyse (détail des critères
+  dans un expander), en badge dans la galerie et en colonne des tableaux.
+- **Historique du P/E** (expander en vue analyse) : P/E reconstitué à
+  partir des EPS annuels Yahoo (~4 exercices, pas 10 ans) avec médiane
+  et P/E actuel.
+- **Alertes de changement de zone** : la galerie compare l'état actuel
+  des zones au dernier relevé (`data/zones_snapshot.json`) et liste les
+  valeurs qui ont changé de zone ; bouton « Marquer comme vu » pour
+  figer l'état.
+- **Galerie** : au-delà de 12 valeurs, choix entre graphiques paginés
+  (12 par page) et tableau compact des fondamentaux.
+
 Les logos des sociétés sont téléchargés (favicon Google, puis
 DuckDuckGo, puis Clearbit) et mis en cache dans `data/logos/` ; à défaut,
 un badge avec les initiales de la valeur est affiché.

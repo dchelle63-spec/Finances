@@ -77,6 +77,37 @@ def screen(data_dir: Path, thresholds: dict | None = None) -> pd.DataFrame:
     return df.sort_values("score", ascending=False).reset_index(drop=True)
 
 
+def quick_score(info: dict, zscore: float | None,
+                thresholds: dict | None = None) -> tuple[int, list[str]]:
+    """Score 0-6 à partir du snapshot Yahoo (sans fichiers importés).
+
+    Retourne (score, liste des critères non respectés).
+    """
+    t = {**DEFAULT_THRESHOLDS, **(thresholds or {})}
+    div_yield = info.get("dividendYield")
+    if div_yield is not None and div_yield > 1:
+        div_yield = div_yield / 100.0
+    checks = [
+        (f"bêta ≤ {t['beta_max']}",
+         info.get("beta") is not None and info["beta"] <= t["beta_max"]),
+        (f"dette/FP ≤ {t['debt_to_equity_max']:.0f} %",
+         info.get("debtToEquity") is not None
+         and info["debtToEquity"] <= t["debt_to_equity_max"]),
+        (f"marge op. ≥ {t['op_margin_min'] * 100:.0f} %",
+         info.get("operatingMargins") is not None
+         and info["operatingMargins"] >= t["op_margin_min"]),
+        (f"ROE ≥ {t['roe_min'] * 100:.0f} %",
+         info.get("returnOnEquity") is not None
+         and info["returnOnEquity"] >= t["roe_min"]),
+        (f"rendement ≥ {t['dividend_yield_min'] * 100:.0f} %",
+         div_yield is not None and div_yield >= t["dividend_yield_min"]),
+        ("décote vs tendance (z ≤ 0)",
+         zscore is not None and zscore <= t["zscore_max"]),
+    ]
+    score = sum(1 for _, ok in checks if ok)
+    return score, [name for name, ok in checks if not ok]
+
+
 def _first(statement: dict | None, key: str):
     if not statement or key not in statement:
         return None
