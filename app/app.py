@@ -143,6 +143,11 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict) -> go.Figure:
     else:
         lower, upper = df["band_2u"], df["band_2u"].max() * 2
 
+    if not hasattr(lower, "__len__"):
+        lower = pd.Series([lower] * len(df), index=df.index)
+    if not hasattr(upper, "__len__"):
+        upper = pd.Series([upper] * len(df), index=df.index)
+
     fig.add_trace(go.Scatter(x=df["date"], y=lower, name=label, legendgroup="zone",
                              line=dict(width=0), hoverinfo="skip", showlegend=False))
     fig.add_trace(go.Scatter(x=df["date"], y=upper, name=label, legendgroup="zone",
