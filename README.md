@@ -8,6 +8,13 @@ les valeurs françaises éligibles PEA / PEA-PME :
 - **Screener** combinant bêta, endettement, marges, ROE, rendement du dividende
   et position dans le canal long terme
 - **Canaux de régression logarithmique** ±1σ / ±2σ en échelle log (PNG par valeur)
+- **Interface Streamlit** : analyse par valeur, galerie de vignettes (taille
+  réglable, mémorisée), fiche « métier » par société (secteur, capitalisation,
+  P/B, P/S, payout…), contexte en cas de décote extrême (date d'entrée en zone,
+  baisse depuis le sommet, signaux de dégradation, actualités), tableaux
+  filtrables colonne par colonne (texte ou comparaisons >, <, =)
+- **EODHD (optionnel)** : historique de BNA longue durée (~15 exercices) pour
+  reconstituer un P/E sur 10 ans et plus, au-delà des ~4 exercices de Yahoo
 
 Outil personnel d'aide à la décision : ceci n'est pas un conseil en
 investissement.
@@ -30,6 +37,7 @@ python -m pip install -r requirements.txt
 python3 scripts/import_universe.py                        # import univers complet, 10 ans
 python3 scripts/import_universe.py --tickers AI.PA,TE.PA  # valeurs spécifiques
 python3 scripts/channels.py                               # canaux de régression (PNG)
+python3 scripts/import_eodhd.py                           # BNA longue durée (clé EODHD requise)
 python3 - <<'EOF'
 import sys; sys.path.insert(0, '.')
 from pathlib import Path
@@ -37,6 +45,17 @@ from analysis.screener import screen
 screen(Path('data')).to_csv('data/screening.csv', index=False)
 EOF
 ```
+
+Chaque vignette de la galerie propose un lien « Ouvrir l'analyse dans un
+nouvel onglet » ; l'analyse directe d'une valeur est aussi adressable par URL :
+`?view=analyse&ticker=AI.PA`.
+
+## EODHD (optionnel)
+
+Yahoo ne fournit que ~4 exercices de BNA. Avec une clé API EODHD
+(Réglages → Sources de données, stockée localement dans `data/settings.json`),
+`scripts/import_eodhd.py` préremplit `data/eodhd/` avec les EPS annuels ;
+l'interface lit ce cache avant de retomber sur Yahoo.
 
 ## Interface graphique
 
@@ -77,9 +96,16 @@ Autres fonctionnalités :
   bêta — appliqués aux tuiles de la vue analyse et aux cellules des
   tableaux.
 - **Décote extrême : examiner la raison** — en décote extrême, la vue
-  analyse affiche un bloc de contexte : variation 52 semaines, écart au
-  plus haut, P/E forward vs trailing, croissances attendues, actualités
-  récentes cliquables et business model de la société.
+  analyse affiche un bloc de contexte : date d'entrée en zone et baisse
+  depuis le sommet précédent, prochains résultats, variation 52 semaines,
+  écart au plus haut, P/E forward vs trailing, **signaux de dégradation
+  détectés automatiquement** (dividende non couvert, recul du CA ou des
+  bénéfices, P/E forward > trailing, dette élevée, cours au plus bas),
+  objectif analystes, actualités récentes cliquables et business model.
+- **Entreprise & données clés** (expander en vue analyse) : secteur,
+  industrie, pays, effectif, capitalisation, chiffre d'affaires, flux
+  libres, valeur comptable, P/B, P/S, EV/EBITDA, taux de distribution,
+  rendement moyen 5 ans et description de l'activité.
 - **Score screener** (0-6) affiché en vue analyse (détail des critères
   dans un expander), en badge dans la galerie et en colonne des tableaux.
 - **Recherche restreinte à une liste** : la vue analyse permet de
@@ -87,14 +113,22 @@ Autres fonctionnalités :
 - **Filtres de galerie** regroupés dans un expander, avec compteur
   « X valeurs affichées sur Y · N filtre(s) actif(s) ».
 - **Historique du P/E** (expander en vue analyse) : P/E reconstitué à
-  partir des EPS annuels Yahoo (~4 exercices, pas 10 ans) avec médiane
-  et P/E actuel.
+  partir des EPS annuels, source EODHD (~15 exercices) si importée, sinon
+  Yahoo (~4 exercices), avec médiane et P/E actuel.
 - **Alertes de changement de zone** : la galerie compare l'état actuel
   des zones au dernier relevé (`data/zones_snapshot.json`) et liste les
   valeurs qui ont changé de zone ; bouton « Marquer comme vu » pour
   figer l'état.
 - **Galerie** : au-delà de 12 valeurs, choix entre graphiques paginés
-  (12 par page) et tableau compact des fondamentaux.
+  (12 par page) et tableau compact des fondamentaux. Taille des graphiques
+  (hauteur) et nombre de colonnes par ligne réglables sur place, et
+  **mémorisés automatiquement** dans `data/settings.json` ; chaque vignette
+  propose un lien « Ouvrir l'analyse dans un nouvel onglet ».
+- **Tableaux filtrables** : au-dessus de chaque colonne, un filtre texte
+  (« contient ») ; sur les colonnes numériques, comparaisons `>`, `>=`,
+  `<`, `<=`, `=` (ex. « >15 »). Bouton « Effacer les filtres ». Les
+  pourcentages (rendement, marges, ROE, payout) sont affichés avec une
+  décimale et le signe %.
 
 Les logos des sociétés sont téléchargés (favicon Google, puis
 DuckDuckGo, puis Clearbit) et mis en cache dans `data/logos/` ; à défaut,
@@ -129,7 +163,8 @@ documentées en tête de fichier.
 
 ```
 config/universe.py      univers suivi (tickers, segment PEA/PEA-PME, style)
-importer/               prix + fondamentaux + stockage
+importer/               prix + fondamentaux + stockage + EODHD optionnel
+app/                    interface Streamlit (analyse, galerie, réglages)
 analysis/               canal de régression log, screener
 scripts/                points d'entrée CLI
 data/                   sorties (non versionnées)
@@ -155,4 +190,4 @@ indicative que sur 10 ans.
   recouper avec les rapports annuels).
 - Les PME renommées ou rachetées changent de ticker ou disparaissent.
 - Pas d'historique de BNA > 4 exercices : la décote P/E vs médiane 10 ans
-  nécessitera une source de données plus complète (ex. EODHD).
+  nécessite la source optionnelle EODHD (voir section dédiée).

@@ -6,14 +6,20 @@ import pandas as pd
 import yfinance as yf
 
 INFO_KEYS = [
-    "shortName", "longName", "sector", "industry", "currency",
+    "shortName", "longName", "sector", "industry", "country", "website",
+    "fullTimeEmployees", "currency",
     "marketCap", "beta", "trailingPE", "forwardPE", "trailingEps",
     "dividendYield", "payoutRatio", "dividendRate",
+    "fiveYearAvgDividendYield", "trailingAnnualDividendRate",
     "debtToEquity", "totalDebt", "totalCash", "currentRatio",
     "grossMargins", "operatingMargins", "profitMargins", "returnOnEquity",
     "returnOnAssets", "revenueGrowth", "earningsGrowth",
     "fiftyTwoWeekLow", "fiftyTwoWeekHigh", "fiftyTwoWeekChange",
-    "recommendationKey", "targetMeanPrice", "numberOfAnalystOpinions",
+    "priceToBook", "priceToSalesTrailing12Months", "enterpriseToEbitda",
+    "freeCashflow", "totalRevenue", "earningsQuarterlyGrowth",
+    "bookValue",
+    "recommendationKey", "targetMeanPrice", "targetHighPrice",
+    "targetLowPrice", "numberOfAnalystOpinions",
     "longBusinessSummary",
 ]
 

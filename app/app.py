@@ -7,6 +7,7 @@ Lancement depuis la racine du projet :
 import json
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -20,6 +21,7 @@ from app.logos import fetch_logo_bytes  # noqa: E402
 from app.settings import load_settings, save_settings  # noqa: E402
 from config.universe import UNIVERSE  # noqa: E402
 from importer import events as events_importer  # noqa: E402
+from importer import eodhd as eodhd_importer  # noqa: E402
 from importer import fundamentals, prices as price_importer  # noqa: E402
 from importer.store import DataStore  # noqa: E402
 
@@ -52,6 +54,7 @@ def display_name(ticker: str) -> str:
     return all_ticker_names().get(ticker, ticker)
 
 
+@st.cache_data(ttl=86400, show_spinner=False)
 def load_lists() -> dict[str, list[str]]:
     lists: dict[str, list[str]] = {}
     if LISTS_FILE.exists():
@@ -68,6 +71,7 @@ def load_lists() -> dict[str, list[str]]:
 def save_lists(lists: dict[str, list[str]]) -> None:
     LISTS_FILE.parent.mkdir(parents=True, exist_ok=True)
     LISTS_FILE.write_text(json.dumps(lists, indent=2, ensure_ascii=False))
+    load_lists.clear()
 
 
 PERIOD_OPTIONS = {"10 ans": 10, "20 ans": 20, "30 ans": 30, "Max": None}
@@ -95,8 +99,9 @@ def get_prices(ticker: str, years: int | None) -> pd.DataFrame | None:
         return None
 
 
+@st.cache_data(ttl=86400, show_spinner=False)
 def get_channel(ticker: str, years: int | None) -> pd.DataFrame | None:
-    """Canal de régression sur la fenêtre choisie."""
+    """Canal de régression sur la fenêtre choisie (calcul mis en cache)."""
     df = get_prices(ticker, years)
     if df is None or df.empty:
         return None
@@ -233,6 +238,8 @@ def style_table(df: pd.DataFrame):
         styler = _style_map(styler, "Consensus",
                             lambda v: (f"color: {cmap[fr_to_key[v]]};font-weight:600"
                                        if v in fr_to_key else "color: #555555"))
+    styler = styler.format(formatter={k: v for k, v in TABLE_FORMATTERS.items()
+                                      if k in df.columns})
     return styler
 
 
@@ -252,11 +259,68 @@ def _style_map(styler, subset, func):
     return styler.applymap(func, subset=subset)
 
 
-def show_table(tickers: list[str], zm: dict) -> None:
+TABLE_FORMATTERS = {
+    "Cours (€)": "{:.2f}", "P/E": "{:.1f}", "Rendement %": "{:.1f} %",
+    "Payout %": "{:.0f} %", "Dette/FP": "{:.0f}", "Marge op. %": "{:.1f} %",
+    "ROE %": "{:.1f} %", "Croissance CA %": "{:.1f} %",
+    "Croissance bénéf. %": "{:.1f} %", "Bêta": "{:.2f}", "Z-score": "{:+.2f}",
+    "Tendance %/an": "{:.1f}", "Potentiel %": "{:.1f} %",
+}
+
+
+def _filter_match(value, query: str) -> bool:
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return False
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        for op in (">=", "<=", ">", "<", "="):
+            if query.startswith(op):
+                try:
+                    threshold = float(query[len(op):].replace(",", "."))
+                except ValueError:
+                    return True
+                v = float(value)
+                return {">=": v >= threshold, "<=": v <= threshold,
+                        ">": v > threshold, "<": v < threshold,
+                        "=": v == threshold}[op]
+    return query.lower() in str(value).lower()
+
+
+def apply_column_filters(df: pd.DataFrame, key_prefix: str) -> pd.DataFrame:
+    """Filtres texte au-dessus de chaque colonne (« contient » ou >, <, = ...)."""
+    if not len(df):
+        return df
+    reset = st.button("↺ Effacer les filtres", key=f"{key_prefix}_reset")
+    cols = st.columns(len(df.columns))
+    masks = []
+    for col_name, col in zip(df.columns, cols):
+        query = col.text_input("", placeholder=col_name,
+                               key=f"{key_prefix}_{col_name}",
+                               label_visibility="collapsed").strip()
+        if query:
+            masks.append(df[col_name].map(
+                lambda v, q=query: _filter_match(v, q)))
+    if reset:
+        for col_name in df.columns:
+            st.session_state.pop(f"{key_prefix}_{col_name}", None)
+        st.rerun()
+    if not masks:
+        return df
+    mask = masks[0]
+    for m in masks[1:]:
+        mask &= m
+    return df[mask]
+
+
+def show_table(tickers: list[str], zm: dict, key_prefix: str = "table") -> None:
     with st.spinner("Chargement des fondamentaux..."):
         rows = fundamentals_rows(tickers, zm)
-    st.dataframe(style_table(pd.DataFrame(rows)), hide_index=True,
-                 use_container_width=True, height=min(800, 40 * len(rows) + 60))
+    df = pd.DataFrame(rows)
+    st.caption("Filtres : texte « contient » sur chaque colonne ; sur les colonnes "
+               "numériques, comparer avec >, >=, <, <=, = (ex. « >15 »). "
+               "Cliquez sur un en-tête pour trier.")
+    df = apply_column_filters(df, key_prefix)
+    st.dataframe(style_table(df), hide_index=True,
+                 use_container_width=True, height=min(800, 40 * len(df) + 60))
 
 
 def get_logo(ticker: str) -> bytes | None:
@@ -366,19 +430,32 @@ def save_snapshot(zm: dict) -> None:
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
-def get_pe_history(ticker: str) -> pd.Series | None:
-    """EPS dilués annuels (Yahoo, ~4 derniers exercices), index = date d'exercice."""
+def get_pe_history(ticker: str) -> tuple[pd.Series | None, str]:
+    """Historique d'EPS annuels pour reconstituer le P/E.
+
+    Source EODHD (importée au préalable, ~15 exercices) si disponible,
+    sinon Yahoo (limité aux ~4 derniers exercices). Retourne (série, source).
+    """
+    cached = eodhd_importer.load_eps_history(ticker)
+    if cached:
+        try:
+            eps = pd.Series({pd.Timestamp(k): float(v) for k, v in cached.items()
+                             if v is not None and pd.notna(v)}).dropna()
+            if len(eps) >= 2:
+                return eps.sort_index(), "EODHD"
+        except (TypeError, ValueError):
+            pass
     try:
         stmts = fundamentals.fetch_annual_statements(ticker)
         stmt = stmts.get("income_statement")
         if stmt is None or stmt.empty or "Diluted EPS" not in stmt.index:
-            return None
+            return None, "yahoo"
         row = stmt.loc["Diluted EPS"]
         eps = pd.Series({pd.Timestamp(k): float(v) for k, v in row.items()
                          if v is not None and pd.notna(v)}).dropna()
-        return eps.sort_index() if len(eps) >= 2 else None
+        return (eps.sort_index() if len(eps) >= 2 else None), "yahoo"
     except Exception:  # noqa: BLE001
-        return None
+        return None, "yahoo"
 
 
 def pe_figure(df: pd.DataFrame, eps: pd.Series) -> tuple[go.Figure, float, float]:
@@ -569,12 +646,24 @@ def metric_row(info: dict, summary: dict, df: pd.DataFrame) -> None:
     colored_metric(cols[7], "Z-score canal", f"{summary['zscore']:+.2f}", zcolor)
 
 
-def extreme_discount_context(info: dict, df: pd.DataFrame) -> None:
+def extreme_discount_context(info: dict, df: pd.DataFrame, ticker: str) -> None:
     with st.container(border=True):
         st.markdown("### 🔍 Décote extrême : examiner la raison")
         price = info.get("currentPrice") or info.get("regularMarketPrice")
         if price is None and not df.empty:
             price = float(df["close"].iloc[-1])
+        entry = discount_entry(df, load_settings()["extreme_sigma"])
+        if entry:
+            entry_date, drop = entry
+            st.markdown(
+                f"Le cours est en décote extrême depuis le "
+                f"**{entry_date:%d/%m/%Y}** ; baisse de **{drop:.0f} %** depuis le "
+                f"sommet des ~6 mois précédant l'entrée dans la zone.")
+        events = get_events(ticker)
+        if events.get("next_earnings"):
+            st.caption(f"📅 Prochains résultats : "
+                       f"{events['next_earnings'].strftime('%d/%m/%Y')} "
+                       "(les cours réagissent souvent fortement à cette annonce).")
         cols = st.columns(3)
         change_52w = info.get("fiftyTwoWeekChange")
         cols[0].metric("Var. sur 52 semaines",
@@ -586,19 +675,13 @@ def extreme_discount_context(info: dict, df: pd.DataFrame) -> None:
         fwd, trail = info.get("forwardPE"), info.get("trailingPE")
         cols[2].metric("P/E forward vs trailing",
                        f"{fwd:.1f} vs {trail:.1f}" if fwd and trail else "—")
-        bits = []
-        growth_bits = []
-        if info.get("earningsGrowth") is not None:
-            growth_bits.append(f"bénéfices attendus : {info['earningsGrowth'] * 100:+.0f} %")
-        if info.get("revenueGrowth") is not None:
-            growth_bits.append(f"CA : {info['revenueGrowth'] * 100:+.0f} %")
-        if growth_bits:
-            bits.append("Croissance (Yahoo) : " + " · ".join(growth_bits))
-        if fwd and trail:
-            bits.append("P/E forward < trailing : remontée de bénéfices attendue ; "
-                        "l'inverse signale une dégradation en cours.")
-        if bits:
-            st.caption(" · ".join(bits))
+        st.markdown("**Signaux détectés dans les données** (pistes de la décote) :")
+        for flag in discount_red_flags(info):
+            st.markdown(f"- {flag}")
+        target = info.get("targetMeanPrice")
+        if target and price:
+            st.caption(f"Objectif moyen des analystes : {target:.2f} € "
+                       f"soit {(target / price - 1) * 100:+.0f} % vs cours actuel.")
         st.markdown("**Actualités récentes** (Yahoo Finance)")
         news = get_news(ticker)
         if news:
@@ -620,6 +703,111 @@ def extreme_discount_context(info: dict, df: pd.DataFrame) -> None:
                    "dividende supprimé).")
 
 
+def _fmt_amount(value, currency: str = " €") -> str:
+    if value is None or pd.isna(value):
+        return "—"
+    for div, unit in ((1e9, " Md"), (1e6, " M"), (1e3, " k")):
+        if abs(value) >= div:
+            return f"{value / div:,.1f}".replace(",", " ") + unit + currency
+    return f"{value:,.0f}".replace(",", " ") + currency
+
+
+def _fmt_ratio(value, pct: bool = False, digits: int = 1) -> str:
+    if value is None or pd.isna(value):
+        return "—"
+    return f"{value * 100:.{digits}f} %" if pct else f"{value:.{digits}f}"
+
+
+def business_section(info: dict) -> None:
+    """Fiche « métier » : activité, taille, valorisation, politique de dividende."""
+    bits = []
+    if info.get("sector"):
+        bits.append(f"**Secteur** : {info['sector']}")
+    if info.get("industry"):
+        bits.append(f"**Industrie** : {info['industry']}")
+    if info.get("country"):
+        bits.append(f"**Pays** : {info['country']}")
+    if info.get("fullTimeEmployees"):
+        bits.append(f"**Effectif** : {info['fullTimeEmployees']:,}".replace(",", " "))
+    if info.get("website"):
+        bits.append(f"[Site web]({info['website']})")
+    if bits:
+        st.markdown(" · ".join(bits))
+    cols = st.columns(4)
+    cols[0].metric("Capitalisation", _fmt_amount(info.get("marketCap")))
+    cols[1].metric("Chiffre d'affaires", _fmt_amount(info.get("totalRevenue")))
+    cols[2].metric("Flux de trésorerie libre", _fmt_amount(info.get("freeCashflow")))
+    cols[3].metric("Valeur comptable / action",
+                   _fmt_ratio(info.get("bookValue"), digits=2))
+    cols = st.columns(4)
+    cols[0].metric("P/B (cours / actif net)",
+                   _fmt_ratio(info.get("priceToBook"), digits=1))
+    cols[1].metric("P/S", _fmt_ratio(info.get("priceToSalesTrailing12Months")))
+    cols[2].metric("EV/EBITDA", _fmt_ratio(info.get("enterpriseToEbitda")))
+    payout = info.get("payoutRatio")
+    cols[3].metric("Taux de distribution",
+                   _fmt_ratio(payout, pct=True) if payout is not None else "—")
+    bits = []
+    avg_yield = info.get("fiveYearAvgDividendYield")
+    if avg_yield:
+        bits.append(f"Rendement moyen 5 ans : {avg_yield:.1f} %"
+                    + (" (le chiffre Yahoo est déjà en %)" if avg_yield < 1 else ""))
+    if info.get("dividendRate"):
+        bits.append(f"Dividende annuel courant : {info['dividendRate']:.2f} €")
+    if bits:
+        st.caption(" · ".join(bits))
+    st.markdown(info.get("longBusinessSummary")
+                or "_Description de l'activité indisponible pour cette valeur._")
+
+
+def discount_red_flags(info: dict) -> list[str]:
+    """Signaux de dégradation présents dans les données, pour lire une décote."""
+    flags = []
+    payout = info.get("payoutRatio")
+    if payout is not None and payout > 1:
+        flags.append(f"taux de distribution {payout * 100:.0f} % > 100 % : "
+                     "dividende non couvert par les bénéfices")
+    rev = info.get("revenueGrowth")
+    if rev is not None and rev < -0.05:
+        flags.append(f"chiffre d'affaires en recul ({rev * 100:+.0f} % sur l'exercice)")
+    earn = info.get("earningsGrowth")
+    if earn is not None and earn < -0.10:
+        flags.append(f"bénéfices en forte baisse ({earn * 100:+.0f} %)")
+    fwd, trail = info.get("forwardPE"), info.get("trailingPE")
+    if fwd and trail and fwd > trail * 1.05:
+        flags.append(f"P/E forward ({fwd:.1f}) > trailing ({trail:.1f}) : "
+                     "dégradation des bénéfices attendue")
+    dte = info.get("debtToEquity")
+    if dte is not None and dte > 150:
+        flags.append(f"dette/fonds propres élevée ({dte:.0f} %)")
+    low = info.get("fiftyTwoWeekLow")
+    price = info.get("currentPrice") or info.get("regularMarketPrice")
+    if price and low and price <= low * 1.05:
+        flags.append("cours collé au plus bas de l'année (≤ +5 % du plus bas 52s)")
+    if not flags:
+        flags.append("aucun signal de dégradation dans les données Yahoo : "
+                     "piste d'une surréaction du marché, à confirmer manuellement.")
+    return flags
+
+
+def discount_entry(df: pd.DataFrame, extreme_sigma: float) -> tuple | None:
+    """Entrée dans la zone extrême : (date, baisse depuis le sommet précédent)."""
+    if df is None or df.empty or "zscore" not in df:
+        return None
+    below = df.index[df["zscore"] <= -extreme_sigma]
+    if below.empty:
+        return None
+    above = df.index[df["zscore"] > -extreme_sigma]
+    entry_pos = 0 if above.empty else df.index.get_loc(above[-1]) + 1
+    if entry_pos >= len(df):
+        return None
+    entry_date = df["date"].iloc[entry_pos]
+    window = df["close"].iloc[max(0, entry_pos - 130):entry_pos + 1]
+    peak = float(window.max())
+    drop = (float(df["close"].iloc[-1]) / peak - 1) * 100
+    return entry_date, drop
+
+
 def search_tickers(query: str) -> list[str]:
     """Tickers filtrés par la recherche (ticker ou nom, insensible à la casse)."""
     names = all_ticker_names()
@@ -630,7 +818,7 @@ def search_tickers(query: str) -> list[str]:
             if q in t.lower() or q in names[t].lower()]
 
 
-def view_analysis() -> None:
+def view_analysis(focus_ticker: str | None = None) -> None:
     lists = load_lists()
     list_filter = st.sidebar.selectbox("Restreindre à une liste",
                                        ["Toutes les valeurs"] + list(lists))
@@ -645,7 +833,8 @@ def view_analysis() -> None:
                             if list_filter != "Toutes les valeurs" else "."))
         return
     labels = [f"{t} — {display_name(t)}" for t in matches]
-    choice = st.sidebar.selectbox("Valeur analysée", labels, index=0)
+    index = matches.index(focus_ticker) if focus_ticker in matches else 0
+    choice = st.sidebar.selectbox("Valeur analysée", labels, index=index)
     ticker = choice.split(" — ")[0]
 
     list_names = list(lists)
@@ -713,10 +902,12 @@ def view_analysis() -> None:
             st.markdown("Tous les critères sont respectés ✅")
         st.caption("Bêta ≤ 0,9 · dette/FP ≤ 120 % · marge op. ≥ 8 % · ROE ≥ 8 % · "
                    "rendement ≥ 3 % · z-score ≤ 0 (décote vs tendance).")
+    with st.expander("🏢 Entreprise & données clés"):
+        business_section(info)
     with st.expander("📈 Historique du P/E"):
-        eps = get_pe_history(ticker)
+        eps, eps_source = get_pe_history(ticker)
         if eps is None:
-            st.caption("Historique de bénéfices insuffisant chez Yahoo pour "
+            st.caption("Historique de bénéfices insuffisant pour "
                        "reconstituer un P/E pour cette valeur.")
         else:
             full = get_prices(ticker, None)
@@ -725,10 +916,14 @@ def view_analysis() -> None:
             else:
                 fig, current_pe, median_pe = pe_figure(full, eps)
                 st.plotly_chart(fig, use_container_width=True, height=300, theme=None)
+                source_label = (f"Historique des bénéfices : {eps_source}"
+                                if eps_source == "EODHD" else
+                                "Historique disponible : "
+                                f"{eps.index.min():%Y} à {eps.index.max():%Y} "
+                                f"(Yahoo ne fournit que ~4 exercices)")
                 st.caption(f"P/E actuel : {current_pe:.1f} · médiane : {median_pe:.1f} · "
                            f"P/E = cours / EPS annuel (maintenu jusqu'au résultat suivant). "
-                           f"Historique disponible : {eps.index.min():%Y} à {eps.index.max():%Y} "
-                           f"— Yahoo ne fournit que ~4 exercices, pas 10 ans.")
+                           f"{source_label}.")
     with st.expander("Qu'est-ce que la décote extrême ?"):
         st.markdown(
             "Le **z-score** mesure la position du cours par rapport à la droite de "
@@ -749,7 +944,7 @@ def view_analysis() -> None:
             "signal d'achat. Vérifiez dettes, marges et ROE dans les indicateurs "
             "ci-dessus avant toute décision.")
     if current_zone(summary["zscore"]) == "extreme_low":
-        extreme_discount_context(info, df)
+        extreme_discount_context(info, df, ticker)
 
 
 def view_gallery() -> None:
@@ -834,17 +1029,30 @@ def view_gallery() -> None:
                     save_snapshot(zm)
                     st.rerun()
 
+    settings = load_settings()
+    gallery = settings.setdefault("gallery", {})
+    c_height, c_cols = st.columns(2)
+    chart_height = c_height.slider("Hauteur des graphiques (px)", 260, 700,
+                                   int(gallery.get("chart_height", 430)), 10)
+    cols_per_row = c_cols.slider("Colonnes par ligne", 1, 3,
+                                 int(gallery.get("cols_per_row", 2)))
+    if (chart_height != gallery.get("chart_height")
+            or cols_per_row != gallery.get("cols_per_row")):
+        gallery["chart_height"] = chart_height
+        gallery["cols_per_row"] = cols_per_row
+        save_settings(settings)
+
     if len(tickers) > 12:
         display_mode = st.radio("Affichage", ["Graphiques", "Tableau compact"],
                                 horizontal=True)
-        page_size = 12
+        page_size = 12 if cols_per_row >= 2 else 8
         pages = (len(tickers) + page_size - 1) // page_size
     else:
         display_mode = "Graphiques"
         pages = 1
 
     if display_mode == "Tableau compact":
-        show_table(tickers, zm)
+        show_table(tickers, zm, key_prefix="galerie")
         return
 
     shown = tickers
@@ -853,7 +1061,6 @@ def view_gallery() -> None:
                             format_func=lambda p: f"Page {p} / {pages}")
         shown = tickers[(page - 1) * page_size: page * page_size]
 
-    cols_per_row = 2
     for i in range(0, len(shown), cols_per_row):
         cols = st.columns(cols_per_row)
         for col, ticker in zip(cols, shown[i:i + cols_per_row]):
@@ -869,6 +1076,10 @@ def view_gallery() -> None:
                         score, _ = quick_score(info, zm.get(ticker, {}).get("zscore"))
                         badge += f" · ★ {score}/6"
                         st.caption(f"**{display_name(ticker)}**{badge}")
+                        st.markdown(
+                            f'<a href="?view=analyse&ticker={quote(ticker)}" '
+                            f'target="_blank">Ouvrir l\'analyse dans un nouvel onglet ↗</a>',
+                            unsafe_allow_html=True)
                     df = get_channel(ticker, st.session_state.get("years"))
                     if df is None or df.empty:
                         st.warning(f"{display_name(ticker)} ({ticker}) : données indisponibles")
@@ -876,7 +1087,7 @@ def view_gallery() -> None:
                     summary = channel_summary(df)
                     events = get_events(ticker) if st.session_state.get("show_events", True) else None
                     st.plotly_chart(channel_figure(df, ticker, summary, events),
-                                    use_container_width=True, height=430, theme=None)
+                                    use_container_width=True, height=chart_height, theme=None)
                     st.caption(channel_caption(summary, st.session_state.get("years_label", "10 ans")),
                                unsafe_allow_html=True)
         if i + cols_per_row < len(tickers):
@@ -893,6 +1104,10 @@ def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
         price = info.get("currentPrice") or info.get("regularMarketPrice")
         rev = info.get("revenueGrowth")
         earn = info.get("earningsGrowth")
+        div_yield = info.get("dividendYield")
+        if div_yield is not None and div_yield > 1:
+            div_yield = div_yield / 100.0
+        payout = info.get("payoutRatio")
         score, failed = quick_score(info, e.get("zscore"))
 
         def r(key, digits=1, scale=1.0):
@@ -905,7 +1120,8 @@ def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
             "Score": f"{score}/6",
             "Cours (€)": round(price, 2) if price else None,
             "P/E": r("trailingPE"),
-            "Rendement %": r("dividendYield", scale=100),
+            "Rendement %": round(div_yield * 100, 1) if div_yield is not None else None,
+            "Payout %": round(payout * 100) if payout is not None else None,
             "Dette/FP": r("debtToEquity", 0),
             "Marge op. %": r("operatingMargins", scale=100),
             "ROE %": r("returnOnEquity", scale=100),
@@ -917,7 +1133,7 @@ def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
             "Tendance %/an": e.get("trend"),
             "Consensus": REC_FR.get(info.get("recommendationKey"),
                                     info.get("recommendationKey") or "—"),
-            "Potentiel %": (round((target / price - 1) * 100)
+            "Potentiel %": (round((target / price - 1) * 100, 1)
                             if (target := info.get("targetMeanPrice")) and price
                             else None),
             "Critères manqués": ", ".join(failed) or "—",
@@ -967,13 +1183,15 @@ def view_manage() -> None:
     if not lists[chosen]:
         st.info("Liste vide.")
         return
-    show_table(lists[chosen], zone_map(st.session_state.get("years")))
+    show_table(lists[chosen], zone_map(st.session_state.get("years")),
+               key_prefix="gestion")
 
 
 def view_settings() -> None:
     s = load_settings()
-    tab_zones, tab_ind, tab_cons = st.tabs(
-        ["🏞️ Zones & graphique", "📊 Indicateurs", "🧑‍💼 Consensus analystes"])
+    tab_zones, tab_ind, tab_cons, tab_src = st.tabs(
+        ["🏞️ Zones & graphique", "📊 Indicateurs", "🧑‍💼 Consensus analystes",
+         "🔑 Sources de données"])
 
     with tab_zones:
         st.markdown("**Seuils des zones**")
@@ -1047,6 +1265,35 @@ def view_settings() -> None:
             cc[key] = cols[i].color_picker(label, cc.get(key, "#555555"),
                                            key=f"cons_{key}")
 
+    with tab_src:
+        st.caption("Clé optionnelle pour EODHD, qui fournit un historique de BNA "
+                   "longue durée (~15 exercices) là où Yahoo s'arrête à ~4. La clé "
+                   "reste stockée localement dans data/settings.json (non versionné). "
+                   "L'historique s'importe une fois pour toutes, puis l'interface "
+                   "lit le cache local : aucun appel API au fil de l'eau.")
+        s["eodhd_api_key"] = st.text_input(
+            "Clé API EODHD", value=s.get("eodhd_api_key", ""), type="password",
+            help="Créée sur eodhd.com (offre payante ou essai).")
+        if st.button("⬇️ Importer l'historique EODHD (toutes les valeurs suivies)"):
+            if not (s.get("eodhd_api_key") or "").strip():
+                st.error("Renseignez d'abord la clé API EODHD ci-dessus, "
+                         "puis enregistrez les réglages.")
+            else:
+                save_settings(s)
+                tickers = sorted(all_ticker_names())
+                progress = st.progress(0.0, text="Import EODHD...")
+                results = []
+                for i, t in enumerate(tickers):
+                    results.extend(eodhd_importer.import_universe([t], pause=0.0))
+                    progress.progress((i + 1) / len(tickers),
+                                      text=f"Import EODHD... {t}")
+                ok = [t for t, status in results if status.startswith("OK")]
+                st.cache_data.clear()
+                st.success(f"Import terminé : {len(ok)}/{len(tickers)} valeurs.")
+                for t, status in results:
+                    if not status.startswith("OK"):
+                        st.caption(f"{t} : {status}")
+
     if st.button("💾 Enregistrer les réglages"):
         save_settings(s)
         st.cache_data.clear()
@@ -1061,16 +1308,22 @@ def main() -> None:
     st.session_state["years_label"] = years_label
     st.session_state["show_events"] = st.sidebar.checkbox(
         "Marquer les annonces (résultats, dividendes)", value=True)
-    view = st.sidebar.radio("Vue", ["Analyse d'une valeur", "Galerie des listes",
-                                    "Gestion des listes", "Réglages"])
-    if view == "Analyse d'une valeur":
-        view_analysis()
-    elif view == "Galerie des listes":
-        view_gallery()
-    elif view == "Gestion des listes":
-        view_manage()
+
+    query = st.query_params
+    focus = query.get("ticker")
+    if query.get("view") == "analyse":
+        view_analysis(focus_ticker=focus)
     else:
-        view_settings()
+        view = st.sidebar.radio("Vue", ["Analyse d'une valeur", "Galerie des listes",
+                                        "Gestion des listes", "Réglages"])
+        if view == "Analyse d'une valeur":
+            view_analysis(focus_ticker=focus)
+        elif view == "Galerie des listes":
+            view_gallery()
+        elif view == "Gestion des listes":
+            view_manage()
+        else:
+            view_settings()
 
 
 main()

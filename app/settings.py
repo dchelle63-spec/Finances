@@ -4,6 +4,7 @@ Stockés dans data/settings.json, appliqués partout dans l'interface
 (graphiques, compteurs, filtres, tableaux).
 """
 
+import copy
 import json
 from pathlib import Path
 
@@ -12,6 +13,8 @@ SETTINGS_FILE = Path(__file__).resolve().parent.parent / "data" / "settings.json
 DEFAULTS = {
     "strong_sigma": 1.0,
     "extreme_sigma": 2.0,
+    "gallery": {"chart_height": 430, "cols_per_row": 2},
+    "eodhd_api_key": "",
     "colors": {
         "extreme_low": "#e74c3c",
         "strong_discount": "#2ecc71",
@@ -39,18 +42,38 @@ DEFAULTS = {
 }
 
 
+_CACHE: dict = {"key": None, "value": None}
+
+
 def load_settings() -> dict:
+    """Réglages fusionnés (défauts + utilisateur), cache disque par mtime.
+
+    Une copie est renvoyée : les réglages ne sont persistés que par
+    save_settings, ce qui évite qu'une mutation locale modifie le cache.
+    """
+    if SETTINGS_FILE.exists():
+        stat = SETTINGS_FILE.stat()
+        key = (stat.st_mtime_ns, stat.st_size)
+    else:
+        key = None
+    if _CACHE["key"] == key and _CACHE["value"] is not None:
+        return copy.deepcopy(_CACHE["value"])
     settings = json.loads(json.dumps(DEFAULTS))
     if SETTINGS_FILE.exists():
         user = json.loads(SETTINGS_FILE.read_text())
-        for key, value in user.items():
-            if isinstance(value, dict) and isinstance(settings.get(key), dict):
-                settings[key].update(value)
+        for key_name, value in user.items():
+            if isinstance(value, dict) and isinstance(settings.get(key_name), dict):
+                settings[key_name].update(value)
             else:
-                settings[key] = value
-    return settings
+                settings[key_name] = value
+    _CACHE["key"] = key
+    _CACHE["value"] = settings
+    return copy.deepcopy(settings)
 
 
 def save_settings(settings: dict) -> None:
     SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
     SETTINGS_FILE.write_text(json.dumps(settings, indent=2, ensure_ascii=False))
+    stat = SETTINGS_FILE.stat()
+    _CACHE["key"] = (stat.st_mtime_ns, stat.st_size)
+    _CACHE["value"] = copy.deepcopy(settings)
