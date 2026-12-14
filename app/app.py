@@ -21,14 +21,43 @@ from importer.store import DataStore  # noqa: E402
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 LISTS_FILE = DATA_DIR / "lists.json"
+WATCHLISTS_FILE = DATA_DIR / "watchlists.json"
 
 st.set_page_config(page_title="Screener PEA", page_icon=":chart:", layout="wide")
 
 
+@st.cache_data(ttl=600, show_spinner=False)
+def load_watchlists() -> dict[str, list[dict]]:
+    if WATCHLISTS_FILE.exists():
+        return json.loads(WATCHLISTS_FILE.read_text())
+    return {}
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def all_ticker_names() -> dict[str, str]:
+    """Univers config + toutes les valeurs des watchlists importées."""
+    names = {t: m["name"] for t, m in UNIVERSE.items()}
+    for entries in load_watchlists().values():
+        for e in entries:
+            names[e["ticker"]] = e["name"]
+    return names
+
+
+def display_name(ticker: str) -> str:
+    return all_ticker_names().get(ticker, ticker)
+
+
 def load_lists() -> dict[str, list[str]]:
+    lists: dict[str, list[str]] = {}
     if LISTS_FILE.exists():
-        return json.loads(LISTS_FILE.read_text())
-    return {"Favoris": ["AI.PA", "EDEN.PA", "TE.PA"]}
+        lists = json.loads(LISTS_FILE.read_text())
+    for name, entries in load_watchlists().items():
+        tickers = [e["ticker"] for e in entries]
+        existing = lists.get(name, [])
+        lists[name] = existing + [t for t in tickers if t not in existing]
+    if not lists:
+        lists = {"Favoris": ["AI.PA", "EDEN.PA", "TE.PA"]}
+    return lists
 
 
 def save_lists(lists: dict[str, list[str]]) -> None:
@@ -58,8 +87,6 @@ def get_info(ticker: str) -> dict:
         return {}
 
 
-def display_name(ticker: str) -> str:
-    return UNIVERSE.get(ticker, {}).get("name", ticker)
 
 
 def channel_figure(df: pd.DataFrame, ticker: str, summary: dict) -> go.Figure:
@@ -109,11 +136,12 @@ def metric_row(info: dict, summary: dict) -> None:
 
 def search_tickers(query: str) -> list[str]:
     """Tickers filtrés par la recherche (ticker ou nom, insensible à la casse)."""
+    names = all_ticker_names()
     if not query.strip():
-        return sorted(UNIVERSE)
+        return sorted(names)
     q = query.strip().lower()
-    return [t for t in sorted(UNIVERSE)
-            if q in t.lower() or q in UNIVERSE[t]["name"].lower()]
+    return [t for t in sorted(names)
+            if q in t.lower() or q in names[t].lower()]
 
 
 def view_analysis() -> None:
@@ -188,7 +216,7 @@ def view_gallery() -> None:
 
 def main() -> None:
     st.sidebar.title("Screener PEA / PEA-PME")
-    st.sidebar.caption(f"{len(UNIVERSE)} valeurs suivies")
+    st.sidebar.caption(f"{len(all_ticker_names())} valeurs suivies")
     view = st.sidebar.radio("Vue", ["Analyse d'une valeur", "Galerie des listes"])
     if view == "Analyse d'une valeur":
         view_analysis()

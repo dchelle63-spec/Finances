@@ -18,6 +18,7 @@ UNIVERSE = {
     "BB.PA": {"name": "BIC"},
     "BN.PA": {"name": "Danone"},
     "BNP.PA": {"name": "BNP Paribas"},
+    "RMS.PA": {"name": "Hermès"},
     "BOL.PA": {"name": "Bollore"},
     "BVI.PA": {"name": "Bureau Veritas"},
     "CA.PA": {"name": "Carrefour"},

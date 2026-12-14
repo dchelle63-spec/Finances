@@ -55,6 +55,21 @@ Deux vues :
 Les données d'une valeur manquante sont importées automatiquement au
 premier affichage.
 
+## Import de watchlists (courtier / TradingView)
+
+```bash
+python scripts\import_watchlists.py --dir chemin\vers\mes_csv --validate
+```
+
+Lit tous les `.csv` du dossier (colonnes « Nom » et « Symbole »), un fichier
+= une liste (nom du fichier avant `_Watchlist`). Comme les tickers des
+courtiers diffèrent souvent de ceux de Yahoo (`HRMS.PA` -> `RMS.PA` pour
+Hermès, `AIRP.PA` -> `AI.PA` pour Air Liquide...), `--validate` vérifie
+chaque ticker : alias connus, puis recherche par nom en secours, et écarte
+les valeurs introuvables avec un message. Sortie : `data/watchlists.json`,
+chargée automatiquement par l'interface (listes visibles dans la galerie,
+valeurs disponibles dans la recherche).
+
 ## Univers
 
 `config/universe.py` contient ~86 valeurs SBF 120 (+ quelques PEA-PME)
