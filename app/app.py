@@ -590,8 +590,15 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
                                      hovertemplate="Dividende %{x|%d/%m/%Y} : "
                                                    "%{customdata:.2f} €<extra></extra>"))
     fig.update_layout(
-        title=(f"{name} ({ticker})"
-               if compact else f"{name} ({ticker}) — {label}"),
+        title=(f"{name} ({ticker}) · "
+               f"<span style='color:{color}'>{label}</span> · "
+               f"<span style='color:{rule_color(summary['annual_trend_pct'], 'tendance')}'>"
+               f"{summary['annual_trend_pct']} %/an</span>"
+               if compact else
+               f"{name} ({ticker}) — "
+               f"<span style='color:{color}'>{label}</span> · "
+               f"<span style='color:{rule_color(summary['annual_trend_pct'], 'tendance')}'>"
+               f"{summary['annual_trend_pct']} %/an</span>"),
         title_font_size=12 if compact else None,
         yaxis=dict(type="log",
                    title="Cours (log)" if not compact else None),
@@ -633,7 +640,8 @@ def colored_metric(col, label: str, value: str, color: str) -> None:
         f"</div>", unsafe_allow_html=True)
 
 
-def metric_row(info: dict, summary: dict, df: pd.DataFrame) -> None:
+def metric_row(info: dict, summary: dict, df: pd.DataFrame,
+               score: tuple | None = None) -> str | None:
     zone = current_zone(summary["zscore"])
     zcolor = zone_color(zone)
 
@@ -642,7 +650,7 @@ def metric_row(info: dict, summary: dict, df: pd.DataFrame) -> None:
             return "—"
         return f"{value * 100:.1f} %" if pct else f"{value:.{digits}f}"
 
-    cols = st.columns(8)
+    cols = st.columns(9)
     price = info.get("currentPrice") or info.get("regularMarketPrice")
     prev = info.get("previousClose")
     if price is None and not df.empty:
@@ -654,25 +662,35 @@ def metric_row(info: dict, summary: dict, df: pd.DataFrame) -> None:
     label = "Cours actuel" if info.get("currentPrice") or info.get("regularMarketPrice") \
         else "Dernier cours connu"
     cols[0].metric(label, fmt(price) + (" €" if price else ""), delta=delta)
-    colored_metric(cols[1], "Bêta", fmt(info.get("beta")),
+    if score:
+        s, max_s = score
+        ratio = s / max_s if max_s else None
+        colors = load_settings()["colors_rules"]
+        s_color = ("#555555" if ratio is None
+                   else colors["good"] if ratio >= 0.7
+                   else colors["bad"] if ratio <= 0.4 else colors["mid"])
+        colored_metric(cols[1], "Score qualité", f"{s}/{max_s}", s_color)
+    else:
+        colored_metric(cols[1], "Score qualité", "—", "#555555")
+    colored_metric(cols[2], "Bêta", fmt(info.get("beta")),
                    rule_color(info.get("beta"), "beta", higher_better=False))
-    colored_metric(cols[2], "P/E",
+    colored_metric(cols[3], "P/E",
                    fmt(info.get("trailingPE"), digits=1), zcolor)
     dy = info.get("dividendYield")
     if dy is not None and dy > 1:
         dy = dy / 100.0
-    colored_metric(cols[3], "Rendement",
+    colored_metric(cols[4], "Rendement",
                    fmt(dy, pct=True) if dy else "—",
                    rule_color(dy * 100 if dy else None, "rendement"))
-    colored_metric(cols[4], "Dette / FP", fmt(info.get("debtToEquity"), digits=0),
+    colored_metric(cols[5], "Dette / FP", fmt(info.get("debtToEquity"), digits=0),
                    rule_color(info.get("debtToEquity"), "dette", higher_better=False))
     margin = info.get("operatingMargins")
     roe = info.get("returnOnEquity")
-    colored_metric(cols[5], "Marge op.", fmt(margin, pct=True),
+    colored_metric(cols[6], "Marge op.", fmt(margin, pct=True),
                    rule_color(margin * 100 if margin is not None else None, "marge_op"))
-    colored_metric(cols[6], "ROE", fmt(roe, pct=True),
+    colored_metric(cols[7], "ROE", fmt(roe, pct=True),
                    rule_color(roe * 100 if roe is not None else None, "roe"))
-    colored_metric(cols[7], "Z-score canal", f"{summary['zscore']:+.2f}", zcolor)
+    colored_metric(cols[8], "Z-score canal", f"{summary['zscore']:+.2f}", zcolor)
     avg_yield = info.get("fiveYearAvgDividendYield")
     if avg_yield is not None and avg_yield < 1:
         avg_yield *= 100
@@ -906,6 +924,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
         return
     summary = channel_summary(df)
     info = get_info(ticker)
+    score, max_score, failed = get_score(ticker, info, summary["zscore"])
 
     head_logo, head_title = st.columns([1, 22])
     with head_logo:
@@ -914,7 +933,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
         profile = growth_class(info)
         badge = f" · {profile[1]}" if profile else ""
         st.subheader(f"{display_name(ticker)} ({ticker}){badge}")
-    yield_note = metric_row(info, summary, df)
+    yield_note = metric_row(info, summary, df, score=(score, max_score))
     price = info.get("currentPrice") or info.get("regularMarketPrice")
     if price is None and not df.empty:
         price = float(df["close"].iloc[-1])
@@ -932,7 +951,6 @@ def view_analysis(focus_ticker: str | None = None) -> None:
         upcoming.append(f"Prochain détachement : {events['ex_dividend'].strftime('%d/%m/%Y')}")
     footer = [channel_caption(summary, st.session_state.get("years_label", "10 ans"))]
     footer.extend(upcoming)
-    score, max_score, failed = get_score(ticker, info, summary["zscore"])
     footer.append(f"Score qualité : {score}/{max_score}")
     footer.append("Données Yahoo Finance, à recouper avant toute décision.")
     st.caption(" · ".join(footer), unsafe_allow_html=True)
