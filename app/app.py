@@ -6,7 +6,6 @@ Lancement depuis la racine du projet :
 
 import json
 import sys
-import urllib.request
 from pathlib import Path
 
 import pandas as pd
@@ -16,6 +15,8 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from analysis.regression import channel_summary, regression_channel  # noqa: E402
+from app.logos import fetch_logo_bytes  # noqa: E402
+from app.settings import load_settings, save_settings  # noqa: E402
 from config.universe import UNIVERSE  # noqa: E402
 from importer import events as events_importer  # noqa: E402
 from importer import fundamentals, prices as price_importer  # noqa: E402
@@ -122,43 +123,97 @@ def get_events(ticker: str) -> dict:
                 "ex_dividend": None}
 
 
-@st.cache_data(ttl=86400, show_spinner=False)
-def get_logo(ticker: str) -> str | None:
-    site = get_info(ticker).get("website")
-    if not site:
-        return None
+def get_logo(ticker: str) -> bytes | None:
     try:
-        domain = site.split("//")[1].split("/")[0].replace("www.", "")
-        url = f"https://www.google.com/s2/favicons?domain={domain}&sz=64"
-        return urllib.request.urlopen(url, timeout=8).read()
+        return fetch_logo_bytes(ticker, get_info(ticker).get("website"))
     except Exception:  # noqa: BLE001
         return None
 
 
+def logo_or_badge(ticker: str, width: int = 30) -> None:
+    """Logo si disponible, sinon badge rond avec les initiales de la valeur."""
+    logo = get_logo(ticker)
+    if logo:
+        st.image(logo, width=width)
+        return
+    words = [w for w in display_name(ticker).split() if len(w) > 1]
+    initials = "".join(w[0] for w in words[:2]).upper() or ticker[:2].upper()
+    size = width + 12
+    st.markdown(
+        f"<div style='width:{size}px;height:{size}px;border-radius:50%;"
+        f"background:#2d4059;color:#fff;display:flex;align-items:center;"
+        f"justify-content:center;font-size:{max(10, width // 3)}px;"
+        f"font-weight:700'>{initials}</div>", unsafe_allow_html=True)
 
 
 ZONE_LABELS = {
-    "extreme_low": ("décote extrême (≤ -2σ)", "#e74c3c"),
-    "strong_discount": ("décote forte (-2σ à -1σ)", "#2ecc71"),
-    "discount": ("décote (0 à -1σ)", "#7dd87d"),
-    "premium": ("surcote légère (0 à +1σ)", "#f1c40f"),
-    "strong_premium": ("surcote forte (+1σ à +2σ)", "#e67e22"),
-    "extreme_high": ("surcote extrême (≥ +2σ)", "#e74c3c"),
+    "extreme_low": "décote extrême",
+    "strong_discount": "décote forte",
+    "discount": "décote",
+    "premium": "surcote légère",
+    "strong_premium": "surcote forte",
+    "extreme_high": "surcote extrême",
+}
+
+GROWTH_LABELS = {
+    "hyper": "🚀 Hypercroissance",
+    "croissance": "📈 Croissance",
+    "faible": "🐢 Croissance faible",
+}
+
+AUTO_ZONES = {
+    "Décote extrême": ["extreme_low"],
+    "Décote": ["extreme_low", "strong_discount", "discount"],
+    "Surcote": ["premium", "strong_premium", "extreme_high"],
+    "Surcote extrême": ["extreme_high"],
 }
 
 
+def zone_color(zone: str) -> str:
+    return load_settings()["colors"].get(zone, "#888888")
+
+
 def current_zone(zscore: float) -> str:
-    if zscore < -2:
+    s = load_settings()
+    strong, extreme = s["strong_sigma"], s["extreme_sigma"]
+    if zscore < -extreme:
         return "extreme_low"
-    if zscore < -1:
+    if zscore < -strong:
         return "strong_discount"
     if zscore < 0:
         return "discount"
-    if zscore < 1:
+    if zscore < strong:
         return "premium"
-    if zscore < 2:
+    if zscore < extreme:
         return "strong_premium"
     return "extreme_high"
+
+
+def growth_class(info: dict) -> tuple[str, str] | None:
+    rev = info.get("revenueGrowth")
+    if rev is None:
+        return None
+    thresholds = load_settings()["growth"]
+    pct = rev * 100
+    if pct >= thresholds["hyper_min"]:
+        return ("hyper", GROWTH_LABELS["hyper"])
+    if pct >= thresholds["growth_min"]:
+        return ("croissance", GROWTH_LABELS["croissance"])
+    return ("faible", GROWTH_LABELS["faible"])
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def zone_map(years) -> dict:
+    """Zone, z-score et tendance de toutes les valeurs suivies."""
+    out: dict[str, dict] = {}
+    for t in all_ticker_names():
+        df = get_channel(t, years)
+        if df is None or df.empty:
+            continue
+        s = channel_summary(df)
+        out[t] = {"zone": current_zone(s["zscore"]), "zscore": s["zscore"],
+                  "trend": s["annual_trend_pct"]}
+    return out
 
 
 def _price_at(df: pd.DataFrame, d) -> float | None:
@@ -172,7 +227,8 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
                    events: dict | None = None) -> go.Figure:
     name = display_name(ticker)
     zone = current_zone(summary["zscore"])
-    label, color = ZONE_LABELS[zone]
+    label = ZONE_LABELS[zone]
+    color = zone_color(zone)
     fig = go.Figure()
 
     lines = [
@@ -258,9 +314,9 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
 
 def channel_caption(summary: dict, years_label: str) -> str:
     zone = current_zone(summary["zscore"])
-    _, color = ZONE_LABELS[zone]
+    color = zone_color(zone)
     return (f"Canal de régression logarithmique {years_label} · zone active : "
-            f"<span style='color:{color};font-weight:600'>{ZONE_LABELS[zone][0]}</span> · "
+            f"<span style='color:{color};font-weight:600'>{ZONE_LABELS[zone]}</span> · "
             f"z-score : {summary['zscore']:+.2f} · tendance : {summary['annual_trend_pct']} %/an")
 
 
@@ -281,7 +337,7 @@ def colored_metric(col, label: str, value: str, color: str) -> None:
 
 def metric_row(info: dict, summary: dict, df: pd.DataFrame) -> None:
     zone = current_zone(summary["zscore"])
-    _, zone_color = ZONE_LABELS[zone]
+    zcolor = zone_color(zone)
 
     def fmt(value, pct=False, digits=2):
         if value is None:
@@ -302,12 +358,12 @@ def metric_row(info: dict, summary: dict, df: pd.DataFrame) -> None:
     cols[0].metric(label, fmt(price) + (" €" if price else ""), delta=delta)
     cols[1].metric("Bêta", fmt(info.get("beta")))
     colored_metric(cols[2], "P/E (même zone que le cours)",
-                   fmt(info.get("trailingPE"), digits=1), zone_color)
+                   fmt(info.get("trailingPE"), digits=1), zcolor)
     cols[3].metric("Rendement", fmt(info.get("dividendYield") / 100 if info.get("dividendYield") else None, pct=True))
     cols[4].metric("Dette / FP", fmt(info.get("debtToEquity"), digits=0))
     cols[5].metric("Marge op.", fmt(info.get("operatingMargins"), pct=True))
     cols[6].metric("ROE", fmt(info.get("returnOnEquity"), pct=True))
-    colored_metric(cols[7], "Z-score canal", f"{summary['zscore']:+.2f}", zone_color)
+    colored_metric(cols[7], "Z-score canal", f"{summary['zscore']:+.2f}", zcolor)
 
 
 def search_tickers(query: str) -> list[str]:
@@ -361,15 +417,13 @@ def view_analysis() -> None:
     summary = channel_summary(df)
     info = get_info(ticker)
 
-    logo = get_logo(ticker)
-    if logo:
-        head_logo, head_title = st.columns([1, 22])
-        with head_logo:
-            st.image(logo, width=44)
-        with head_title:
-            st.subheader(f"{display_name(ticker)} ({ticker})")
-    else:
-        st.subheader(f"{display_name(ticker)} ({ticker})")
+    head_logo, head_title = st.columns([1, 22])
+    with head_logo:
+        logo_or_badge(ticker, 44)
+    with head_title:
+        profile = growth_class(info)
+        badge = f" · {profile[1]}" if profile else ""
+        st.subheader(f"{display_name(ticker)} ({ticker}){badge}")
     metric_row(info, summary, df)
     events = get_events(ticker) if st.session_state.get("show_events", True) else None
     st.plotly_chart(channel_figure(df, ticker, summary, events),
@@ -406,25 +460,50 @@ def view_analysis() -> None:
 
 def view_gallery() -> None:
     lists = load_lists()
-    if not lists:
-        st.info("Aucune liste : créez-en une depuis l'onglet Analyse.")
-        return
-    chosen = st.selectbox("Liste affichée", list(lists),
-                          index=min(len(lists) - 1, list(lists).index("Favoris")))
-    tickers = lists[chosen]
-    if not tickers:
-        st.info(f"La liste « {chosen} » est vide : ajoutez des valeurs depuis l'onglet Analyse.")
-        return
+    options = list(lists) + list(AUTO_ZONES)
+    default_idx = options.index("Favoris") if "Favoris" in options else 0
+    chosen = st.selectbox("Liste affichée", options, index=default_idx)
 
     years = st.session_state.get("years")
+    with st.spinner("Calcul des zones de toutes les valeurs suivies..."):
+        zm = zone_map(years)
+
+    if chosen in AUTO_ZONES:
+        zones = AUTO_ZONES[chosen]
+        tickers = [t for t in sorted(all_ticker_names())
+                   if zm.get(t, {}).get("zone") in zones]
+        tickers.sort(key=lambda t: zm[t]["zscore"])
+        st.caption("Liste automatique (recalculée à chaque session, non modifiable) : "
+                   "les valeurs de TOUTES les listes suivies dans la zone choisie.")
+    else:
+        tickers = list(lists[chosen])
+        selected_zones = st.multiselect("Filtrer par zone", list(ZONE_LABELS),
+                                        format_func=lambda k: ZONE_LABELS[k])
+        min_trend = st.slider("Tendance minimale (%/an)", -50.0, 50.0, -50.0, 1.0)
+        selected_growth = st.multiselect("Filtrer par profil de croissance",
+                                         list(GROWTH_LABELS),
+                                         format_func=lambda k: GROWTH_LABELS[k])
+        if selected_zones or selected_growth or min_trend > -50.0:
+            def visible(t: str) -> bool:
+                e = zm.get(t)
+                if not e:
+                    return False
+                if selected_zones and e["zone"] not in selected_zones:
+                    return False
+                if e["trend"] < min_trend:
+                    return False
+                if selected_growth:
+                    g = growth_class(get_info(t))
+                    if g is None or g[0] not in selected_growth:
+                        return False
+                return True
+            tickers = [t for t in tickers if visible(t)]
+
     counts: dict[str, int] = {}
-    with st.spinner("Calcul des zones de la liste..."):
-        for t in tickers:
-            df = get_channel(t, years)
-            if df is None or df.empty:
-                continue
-            z = channel_summary(df)["zscore"]
-            counts[current_zone(z)] = counts.get(current_zone(z), 0) + 1
+    for t in tickers:
+        e = zm.get(t)
+        if e:
+            counts[e["zone"]] = counts.get(e["zone"], 0) + 1
     n = sum(counts.values())
     discount = counts.get("discount", 0) + counts.get("strong_discount", 0) + counts.get("extreme_low", 0)
     premium = counts.get("premium", 0) + counts.get("strong_premium", 0) + counts.get("extreme_high", 0)
@@ -433,19 +512,23 @@ def view_gallery() -> None:
         f":green[Décote : {discount}] (dont {counts.get('extreme_low', 0)} extrême) · "
         f":yellow[Surcote : {premium}] (dont {counts.get('extreme_high', 0)} extrême) · "
         f"fenêtre : {st.session_state.get('years_label', '10 ans')}")
+    if not tickers:
+        st.info("Aucune valeur ne correspond à la liste / aux filtres actifs.")
+        return
+
     cols_per_row = 2
     for i in range(0, len(tickers), cols_per_row):
         cols = st.columns(cols_per_row)
         for col, ticker in zip(cols, tickers[i:i + cols_per_row]):
             with col:
                 with st.container(border=True):
-                    logo = get_logo(ticker)
-                    if logo:
-                        head_logo, head_name = st.columns([1, 12])
-                        with head_logo:
-                            st.image(logo, width=30)
-                        with head_name:
-                            st.caption(f"**{display_name(ticker)}**")
+                    head_logo, head_name = st.columns([1, 12])
+                    with head_logo:
+                        logo_or_badge(ticker, 30)
+                    with head_name:
+                        profile = growth_class(get_info(ticker))
+                        badge = f" · {profile[1]}" if profile else ""
+                        st.caption(f"**{display_name(ticker)}**{badge}")
                     df = get_channel(ticker, st.session_state.get("years"))
                     if df is None or df.empty:
                         st.warning(f"{display_name(ticker)} ({ticker}) : données indisponibles")
@@ -461,6 +544,113 @@ def view_gallery() -> None:
             st.divider()
 
 
+def view_manage() -> None:
+    lists = load_lists()
+    chosen = st.selectbox("Liste gérée", list(lists))
+    col1, col2, col3 = st.columns(3)
+    new_name = col1.text_input("Renommer la liste en", placeholder="nouveau nom...")
+    if col1.button("Renommer") and new_name.strip():
+        lists[new_name.strip()] = lists.pop(chosen)
+        save_lists(lists)
+        st.rerun()
+    if col2.button(f"Supprimer « {chosen} »"):
+        del lists[chosen]
+        save_lists(lists)
+        st.rerun()
+    create_name = col3.text_input("Créer une liste", placeholder="ex: Valeurs défensives")
+    if col3.button("Créer") and create_name.strip() and create_name.strip() not in lists:
+        lists[create_name.strip()] = []
+        save_lists(lists)
+        st.rerun()
+
+    names = all_ticker_names()
+    options = sorted(f"{t} — {names[t]}" for t in names)
+    by_label = {f"{t} — {names[t]}": t for t in names}
+    members = st.multiselect(
+        "Valeurs de la liste (ajoutez / retirez puis le changement est enregistré)",
+        options,
+        default=[f"{t} — {names[t]}" for t in lists[chosen] if t in names])
+    new_members = [by_label[s] for s in members]
+    if new_members != lists[chosen]:
+        lists[chosen] = new_members
+        save_lists(lists)
+        st.rerun()
+
+    st.subheader(f"Fondamentaux — {chosen}")
+    st.caption("Cliquez sur un en-tête de colonne pour trier. Croissances : variation "
+               "annuelle du chiffre d'affaires / des bénéfices (Yahoo, dernier exercice).")
+    if not lists[chosen]:
+        st.info("Liste vide.")
+        return
+    with st.spinner("Chargement des fondamentaux..."):
+        zm = zone_map(st.session_state.get("years"))
+        rows = []
+        for t in lists[chosen]:
+            info = get_info(t)
+            profile = growth_class(info)
+            e = zm.get(t, {})
+            price = info.get("currentPrice") or info.get("regularMarketPrice")
+            rev = info.get("revenueGrowth")
+            earn = info.get("earningsGrowth")
+
+            def r(key, digits=1, scale=1.0):
+                v = info.get(key)
+                return round(v * scale, digits) if v is not None else None
+
+            rows.append({
+                "Valeur": f"{display_name(t)} ({t})",
+                "Profil": profile[1] if profile else "—",
+                "Cours (€)": round(price, 2) if price else None,
+                "P/E": r("trailingPE"),
+                "Rendement %": r("dividendYield", scale=100),
+                "Dette/FP": r("debtToEquity", 0),
+                "Marge op. %": r("operatingMargins", scale=100),
+                "ROE %": r("returnOnEquity", scale=100),
+                "Croissance CA %": round(rev * 100, 1) if rev is not None else None,
+                "Croissance bénéf. %": round(earn * 100, 1) if earn is not None else None,
+                "Bêta": r("beta", 2),
+                "Z-score": e.get("zscore"),
+                "Zone": ZONE_LABELS.get(e.get("zone", ""), "—"),
+                "Tendance %/an": e.get("trend"),
+            })
+    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True,
+                 height=min(800, 40 * len(rows) + 60))
+
+
+def view_settings() -> None:
+    s = load_settings()
+    st.subheader("Seuils des zones")
+    st.caption("Les seuils σ classent la position actuelle du cours par rapport à la "
+               "régression : zone colorée, compteurs, listes automatiques et filtres.")
+    col1, col2 = st.columns(2)
+    s["strong_sigma"] = col1.number_input("Seuil zone forte (±σ)", min_value=0.5,
+                                          max_value=3.0, step=0.1,
+                                          value=float(s["strong_sigma"]))
+    s["extreme_sigma"] = col2.number_input("Seuil zone extrême (±σ)", min_value=1.0,
+                                           max_value=4.0, step=0.1,
+                                           value=float(s["extreme_sigma"]))
+
+    st.subheader("Couleurs des zones")
+    cols = st.columns(3)
+    for i, key in enumerate(ZONE_LABELS):
+        s["colors"][key] = cols[i % 3].color_picker(
+            ZONE_LABELS[key], s["colors"].get(key, "#888888"),
+            key=f"color_{key}")
+
+    st.subheader("Profils de croissance")
+    st.caption("Classement selon la croissance annuelle du chiffre d'affaires (Yahoo).")
+    col1, col2 = st.columns(2)
+    s["growth"]["hyper_min"] = col1.slider("🚀 Hypercroissance à partir de (%/an)",
+                                           5.0, 50.0, float(s["growth"]["hyper_min"]), 1.0)
+    s["growth"]["growth_min"] = col2.slider("📈 Croissance à partir de (%/an)",
+                                            0.0, 20.0, float(s["growth"]["growth_min"]), 1.0)
+
+    if st.button("💾 Enregistrer les réglages"):
+        save_settings(s)
+        st.cache_data.clear()
+        st.rerun()
+
+
 def main() -> None:
     st.sidebar.title("Screener PEA / PEA-PME")
     st.sidebar.caption(f"{len(all_ticker_names())} valeurs suivies")
@@ -469,11 +659,16 @@ def main() -> None:
     st.session_state["years_label"] = years_label
     st.session_state["show_events"] = st.sidebar.checkbox(
         "Marquer les annonces (résultats, dividendes)", value=True)
-    view = st.sidebar.radio("Vue", ["Analyse d'une valeur", "Galerie des listes"])
+    view = st.sidebar.radio("Vue", ["Analyse d'une valeur", "Galerie des listes",
+                                    "Gestion des listes", "Réglages"])
     if view == "Analyse d'une valeur":
         view_analysis()
-    else:
+    elif view == "Galerie des listes":
         view_gallery()
+    elif view == "Gestion des listes":
+        view_manage()
+    else:
+        view_settings()
 
 
 main()

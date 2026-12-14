@@ -44,13 +44,32 @@ EOF
 streamlit run app/app.py
 ```
 
-Deux vues :
+Quatre vues :
 - **Analyse d'une valeur** : recherche (ticker ou nom), liste déroulante,
   graphique interactif du canal (zoom, survol) avec le nom de la société
-  en titre, indicateurs clés (bêta, P/E, rendement, dette, marges, ROE,
-  z-score), gestion des listes personnalisées dans la barre latérale.
+  en titre, indicateur de profil de croissance, indicateurs clés (bêta,
+  P/E, rendement, dette, marges, ROE, z-score), gestion des listes
+  personnalisées dans la barre latérale.
 - **Galerie des listes** : tous les graphiques de la liste choisie côte
-  à côte (listes stockées dans `data/lists.json`).
+  à côte (listes stockées dans `data/lists.json`), filtres par zone,
+  tendance minimale et profil de croissance, et **listes automatiques**
+  par zone (Décote extrême, Décote, Surcote, Surcote extrême) calculées
+  sur toutes les valeurs suivies.
+- **Gestion des listes** : création, renommage, suppression de listes,
+  édition des membres, et tableau des fondamentaux (cours, P/E,
+  rendement, dette/FP, marges, ROE, croissances CA et bénéfices, bêta,
+  z-score, zone, tendance) triable par colonne.
+- **Réglages** : seuils σ des zones (forte, extrême), couleurs de chaque
+  zone (appliquées aux graphiques, compteurs et listes), seuils des
+  profils de croissance. Sauvegardés dans `data/settings.json`.
+
+Profils de croissance (croissance annuelle du CA, Yahoo) :
+🚀 Hypercroissance ≥ 20 %/an · 📈 Croissance ≥ 5 %/an · 🐢 Croissance
+faible en dessous (seuils modifiables dans Réglages).
+
+Les logos des sociétés sont téléchargés (favicon Google, puis
+DuckDuckGo, puis Clearbit) et mis en cache dans `data/logos/` ; à défaut,
+un badge avec les initiales de la valeur est affiché.
 
 Les données d'une valeur manquante sont importées automatiquement au
 premier affichage.
