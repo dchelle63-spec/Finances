@@ -743,12 +743,8 @@ def metric_row(info: dict, summary: dict, df: pd.DataFrame,
     cols[0].metric(label, fmt(price) + (" €" if price else ""), delta=delta)
     if score:
         s, max_s = score
-        ratio = s / max_s if max_s else None
-        colors = load_settings()["colors_rules"]
-        s_color = ("#555555" if ratio is None
-                   else colors["good"] if ratio >= 0.7
-                   else colors["bad"] if ratio <= 0.4 else colors["mid"])
-        colored_metric(cols[1], "Score qualité", f"{s}/{max_s}", s_color)
+        colored_metric(cols[1], "Score qualité", f"{s}/{max_s}",
+                       score_color(s, max_s))
     else:
         colored_metric(cols[1], "Score qualité", "—", "#555555")
     colored_metric(cols[2], "Bêta", fmt(info.get("beta")),
@@ -853,6 +849,16 @@ def _fmt_ratio(value, pct: bool = False, digits: int = 1) -> str:
     if value is None or pd.isna(value):
         return "—"
     return f"{value * 100:.{digits}f} %" if pct else f"{value:.{digits}f}"
+
+
+def score_color(score: int, max_score: int) -> str:
+    """Couleur du score : vert ≥ 70 %, rouge ≤ 40 %, jaune entre les deux."""
+    ratio = score / max_score if max_score else None
+    colors = load_settings()["colors_rules"]
+    if ratio is None:
+        return "#555555"
+    return (colors["good"] if ratio >= 0.7
+            else colors["bad"] if ratio <= 0.4 else colors["mid"])
 
 
 def business_section(info: dict) -> None:
@@ -1118,21 +1124,30 @@ def view_gallery() -> None:
         tickers = [t for t in sorted(all_ticker_names())
                    if zm.get(t, {}).get("zone") in zones]
         tickers.sort(key=lambda t: zm[t]["zscore"])
+        n_active = 0
         st.caption("Liste automatique (recalculée à chaque session, non modifiable) : "
                    "les valeurs de TOUTES les listes suivies dans la zone choisie.")
     else:
         tickers = list(lists[chosen])
-        n_all = len(tickers)
-        selected_zones = selected_growth = []
-        min_trend = -50.0
-        with st.expander("🔎 Filtres (zone, tendance, croissance)"):
+        prev_zones = st.session_state.get("gal_zones") or []
+        prev_growth = st.session_state.get("gal_growth") or []
+        prev_trend = st.session_state.get("gal_trend", -50.0)
+        n_active = (len(prev_zones) + len(prev_growth)
+                    + (1 if prev_trend > -50.0 else 0))
+        expander_label = "🔎 Filtres (zone, tendance, croissance)"
+        if n_active:
+            expander_label += f" — {n_active} actif(s)"
+        with st.expander(expander_label):
             f1, f2, f3 = st.columns(3)
             selected_zones = f1.multiselect("Zone", list(ZONE_LABELS),
-                                            format_func=lambda k: ZONE_LABELS[k])
-            min_trend = f2.slider("Tendance minimale (%/an)", -50.0, 50.0, -50.0, 1.0)
+                                            format_func=lambda k: ZONE_LABELS[k],
+                                            key="gal_zones")
+            min_trend = f2.number_input("Tendance min. (%/an)", -50.0, 50.0,
+                                        float(prev_trend), 1.0, key="gal_trend")
             selected_growth = f3.multiselect("Profil de croissance",
                                              list(GROWTH_LABELS),
-                                             format_func=lambda k: GROWTH_LABELS[k])
+                                             format_func=lambda k: GROWTH_LABELS[k],
+                                             key="gal_growth")
         n_active = (len(selected_zones) + len(selected_growth)
                     + (1 if min_trend > -50.0 else 0))
         if n_active:
@@ -1150,8 +1165,6 @@ def view_gallery() -> None:
                         return False
                 return True
             tickers = [t for t in tickers if visible(t)]
-            st.caption(f"**{len(tickers)}** valeur(s) affichée(s) sur {n_all} "
-                       f"· {n_active} filtre(s) actif(s)")
 
     counts: dict[str, int] = {}
     for t in tickers:
@@ -1161,11 +1174,13 @@ def view_gallery() -> None:
     n = sum(counts.values())
     discount = counts.get("discount", 0) + counts.get("strong_discount", 0) + counts.get("extreme_low", 0)
     premium = counts.get("premium", 0) + counts.get("strong_premium", 0) + counts.get("extreme_high", 0)
-    st.markdown(
-        f"**{chosen}** — {n} valeurs · "
-        f":green[Décote : {discount}] (dont {counts.get('extreme_low', 0)} extrême) · "
-        f":yellow[Surcote : {premium}] (dont {counts.get('extreme_high', 0)} extrême) · "
-        f"fenêtre : {st.session_state.get('years_label', '10 ans')}")
+    summary_line = (f"**{chosen}** — {n} valeurs · "
+                    f":green[Décote : {discount}] (dont {counts.get('extreme_low', 0)} extrême) · "
+                    f":yellow[Surcote : {premium}] (dont {counts.get('extreme_high', 0)} extrême) · "
+                    f"fenêtre : {st.session_state.get('years_label', 'Max')}")
+    if n_active:
+        summary_line += f" · **{n_active} filtre(s) actif(s)**"
+    st.markdown(summary_line)
     if not tickers:
         st.info("Aucune valeur ne correspond à la liste / aux filtres actifs.")
         return
@@ -1228,12 +1243,26 @@ def view_gallery() -> None:
                         company_logo(ticker, 30)
                     with head_name:
                         info = get_info(ticker)
-                        profile = growth_class(info)
-                        badge = f" · {profile[1]}" if profile else ""
                         score, max_score, _ = get_score(ticker, info,
                                                         zm.get(ticker, {}).get("zscore"))
-                        badge += f" · ★ {score}/{max_score}"
-                        st.caption(f"**{display_name(ticker)}**{badge}")
+                        trend = zm.get(ticker, {}).get("trend")
+                        arrow = "↗" if (trend or 0) >= 0 else "↘"
+                        trend_color = (rule_color(trend, "tendance")
+                                       if trend is not None else "#555555")
+                        trend_str = (f"{trend:+.1f} %/an" if trend is not None
+                                     else "—")
+                        profile_short = ({ "hyper": "🚀", "croissance": "📈",
+                                           "faible": "🐢"}.get(profile[0], "")
+                                         if (profile := growth_class(info)) else "")
+                        st.caption(
+                            f"**{display_name(ticker)}** "
+                            f"<span style='color:#f1c40f;font-size:1.05rem'>★</span>"
+                            f"<span style='color:{score_color(score, max_score)};"
+                            f"font-weight:700'>{score}/{max_score}</span>"
+                            f" · <span style='color:{trend_color};font-weight:700'>"
+                            f"{arrow} {trend_str}</span>"
+                            + (f" · {profile_short}" if profile_short else ""),
+                            unsafe_allow_html=True)
                     with head_link:
                         st.markdown(
                             f'<div style="text-align:right">'
