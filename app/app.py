@@ -185,7 +185,7 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
                                  hoverinfo="skip"))
 
     if zone == "extreme_low":
-        lower, upper = df["band_2d"].min() / 2, df["band_2d"]
+        lower, upper = df["band_2d"], df["band_1d"]
     elif zone == "strong_discount":
         lower, upper = df["band_2d"], df["band_1d"]
     elif zone == "discount":
@@ -373,7 +373,8 @@ def view_analysis() -> None:
         st.subheader(f"{display_name(ticker)} ({ticker})")
     metric_row(info, summary)
     events = get_events(ticker) if st.session_state.get("show_events", True) else None
-    st.plotly_chart(channel_figure(df, ticker, summary, events), use_container_width=True)
+    st.plotly_chart(channel_figure(df, ticker, summary, events),
+                    use_container_width=True, theme="none")
     upcoming = []
     if events and events.get("next_earnings"):
         upcoming.append(f"Prochains résultats : {events['next_earnings'].strftime('%d/%m/%Y')}")
@@ -446,7 +447,7 @@ def view_gallery() -> None:
                 summary = channel_summary(df)
                 events = get_events(ticker) if st.session_state.get("show_events", True) else None
                 st.plotly_chart(channel_figure(df, ticker, summary, events),
-                                use_container_width=True)
+                                use_container_width=True, theme="none")
                 st.caption(channel_caption(summary, st.session_state.get("years_label", "10 ans")),
                            unsafe_allow_html=True)
 
