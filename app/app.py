@@ -1256,23 +1256,33 @@ def view_settings() -> None:
             cr["bad"] = cols[2].color_picker("Mauvaise valeur", cr.get("bad", "#e74c3c"),
                                              key="rule_bad")
         st.markdown("**Seuils** — « bon » = bonne valeur (vert), "
-                    "« mauvais » = préoccupante (rouge), entre les deux : jaune.")
+                    "« mauvais » = préoccupante (rouge), entre les deux : jaune. "
+                    "Pour P/E, Dette/FP et Bêta, « bon » est un maximum (≤) ; "
+                    "pour les autres, un minimum (≥).")
         mr = s.setdefault("metric_rules", {})
-        for i in range(0, len(RULE_DEFS), 2):
-            cols = st.columns(2, gap="small")
-            for j, (label, key, higher_better) in enumerate(RULE_DEFS[i:i + 2]):
-                rule = mr.setdefault(key, dict(RULE_DEFAULTS[key]))
-                with cols[j].container(border=True):
-                    st.markdown(f"**{label}**")
-                    c1, c2 = st.columns(2)
-                    rule["good"] = c1.number_input(
-                        "bon ≥" if higher_better else "bon ≤",
-                        value=float(rule.get("good", RULE_DEFAULTS[key]["good"])),
-                        key=f"rule_{key}_good")
-                    rule["bad"] = c2.number_input(
-                        "mauvais <" if higher_better else "mauvais ≥",
-                        value=float(rule.get("bad", RULE_DEFAULTS[key]["bad"])),
-                        key=f"rule_{key}_bad")
+        label_to_key = {label: key for label, key, _ in RULE_DEFS}
+        rule_rows = pd.DataFrame([
+            {"Indicateur": label,
+             "bon": float(mr.get(key, RULE_DEFAULTS[key])["good"]),
+             "mauvais": float(mr.get(key, RULE_DEFAULTS[key])["bad"])}
+            for label, key, _ in RULE_DEFS
+        ])
+        edited_rules = st.data_editor(
+            rule_rows, hide_index=True, num_rows="fixed",
+            disabled=["Indicateur"], key="rules_editor",
+            column_config={
+                "bon": st.column_config.NumberColumn(
+                    "bon", step=0.5, help="seuil « bonne valeur » (vert)"),
+                "mauvais": st.column_config.NumberColumn(
+                    "mauvais", step=0.5, help="seuil « préoccupant » (rouge)"),
+            })
+        for _, row in edited_rules.iterrows():
+            key = label_to_key[row["Indicateur"]]
+            rule = mr.setdefault(key, dict(RULE_DEFAULTS[key]))
+            if row["bon"] is not None and not pd.isna(row["bon"]):
+                rule["good"] = float(row["bon"])
+            if row["mauvais"] is not None and not pd.isna(row["mauvais"]):
+                rule["bad"] = float(row["mauvais"])
 
     with tab_cons:
         st.caption("Couleur de la recommandation dans la ligne consensus (vue Analyse) "
