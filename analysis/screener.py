@@ -83,29 +83,115 @@ def quick_score(info: dict, zscore: float | None,
 
     Retourne (score, liste des critères non respectés).
     """
+    score, max_score, failed = quality_score(info, zscore, thresholds)
+    return score, failed
+
+
+def quality_score(info: dict, zscore: float | None,
+                  thresholds: dict | None = None,
+                  dividend_events: list | None = None,
+                  statements: dict | None = None) -> tuple[int, int, list[str]]:
+    """Score de qualité : seuls les critères évaluables comptent.
+
+    Retourne (score, nombre de critères évaluables, critères non respectés).
+    Contrairement au snapshot Yahoo d'une seule année, la marge et le ROE
+    sont appréciés en médiane sur les exercices disponibles (états
+    financiers), et le dividende est confronté au FCF et à son historique.
+    """
     t = {**DEFAULT_THRESHOLDS, **(thresholds or {})}
-    div_yield = info.get("dividendYield")
-    if div_yield is not None and div_yield > 1:
-        div_yield = div_yield / 100.0
-    checks = [
-        (f"bêta ≤ {t['beta_max']}",
-         info.get("beta") is not None and info["beta"] <= t["beta_max"]),
-        (f"dette/FP ≤ {t['debt_to_equity_max']:.0f} %",
-         info.get("debtToEquity") is not None
-         and info["debtToEquity"] <= t["debt_to_equity_max"]),
-        (f"marge op. ≥ {t['op_margin_min'] * 100:.0f} %",
-         info.get("operatingMargins") is not None
-         and info["operatingMargins"] >= t["op_margin_min"]),
-        (f"ROE ≥ {t['roe_min'] * 100:.0f} %",
-         info.get("returnOnEquity") is not None
-         and info["returnOnEquity"] >= t["roe_min"]),
-        (f"rendement ≥ {t['dividend_yield_min'] * 100:.0f} %",
-         div_yield is not None and div_yield >= t["dividend_yield_min"]),
-        ("décote vs tendance (z ≤ 0)",
-         zscore is not None and zscore <= t["zscore_max"]),
-    ]
-    score = sum(1 for _, ok in checks if ok)
-    return score, [name for name, ok in checks if not ok]
+    checks: list[tuple[str, bool | None]] = []
+
+    beta = info.get("beta")
+    checks.append((f"bêta ≤ {t['beta_max']}",
+                   None if beta is None else beta <= t["beta_max"]))
+    dte = info.get("debtToEquity")
+    checks.append((f"dette/FP ≤ {t['debt_to_equity_max']:.0f} %",
+                   None if dte is None else dte <= t["debt_to_equity_max"]))
+
+    margin = _row_median(statements, "income_statement", "Operating Margin")
+    if margin is None:
+        margin = info.get("operatingMargins")
+    checks.append((f"marge op. ≥ {t['op_margin_min'] * 100:.0f} % (médiane exercices)",
+                   None if margin is None else margin >= t["op_margin_min"]))
+
+    roe = _roe_median(statements)
+    if roe is None:
+        roe = info.get("returnOnEquity")
+    checks.append((f"ROE ≥ {t['roe_min'] * 100:.0f} % (médiane exercices)",
+                   None if roe is None else roe >= t["roe_min"]))
+
+    div_yield = _norm_yield(info.get("dividendYield"))
+    checks.append((f"rendement ≥ {t['dividend_yield_min'] * 100:.0f} %",
+                   None if div_yield is None
+                   else div_yield >= t["dividend_yield_min"]))
+
+    avg_yield = info.get("fiveYearAvgDividendYield")
+    if avg_yield is not None and avg_yield >= 1:
+        avg_yield /= 100
+    checks.append(("rendement ≥ moyenne 5 ans",
+                   None if (div_yield is None or not avg_yield)
+                   else div_yield >= avg_yield))
+
+    rate, shares, fcf = (info.get("dividendRate"), info.get("sharesOutstanding"),
+                         info.get("freeCashflow"))
+    fcf_covered = None
+    if rate and shares and fcf and fcf > 0:
+        fcf_covered = rate * shares <= fcf
+    checks.append(("dividende couvert par le FCF", fcf_covered))
+
+    checks.append(("dividende stable ou croissant (5 ans)",
+                   _dividend_stability(dividend_events)))
+
+    checks.append(("décote vs tendance (z ≤ 0)",
+                   None if zscore is None else zscore <= t["zscore_max"]))
+
+    evaluable = [(label, ok) for label, ok in checks if ok is not None]
+    score = sum(1 for _, ok in evaluable if ok)
+    return score, len(evaluable), [label for label, ok in evaluable if not ok]
+
+
+def _norm_yield(value) -> float | None:
+    if value is None:
+        return None
+    return value / 100.0 if value > 1 else value
+
+
+def _row_median(statements: dict | None, section: str, row: str) -> float | None:
+    df = (statements or {}).get(section)
+    if df is None or df.empty or row not in df.index:
+        return None
+    values = pd.to_numeric(df.loc[row], errors="coerce").dropna()
+    return float(values.median()) if len(values) else None
+
+
+def _roe_median(statements: dict | None) -> float | None:
+    income = (statements or {}).get("income_statement")
+    balance = (statements or {}).get("balance_sheet")
+    if (income is None or income.empty or "Net Income" not in income.index
+            or balance is None or balance.empty
+            or "Stockholders Equity" not in balance.index):
+        return None
+    ni = pd.to_numeric(income.loc["Net Income"], errors="coerce")
+    eq = pd.to_numeric(balance.loc["Stockholders Equity"], errors="coerce")
+    shared = ni.index.intersection(eq.index)
+    ratios = [ni[y] / eq[y] for y in shared
+              if pd.notna(ni[y]) and pd.notna(eq[y]) and eq[y] > 0]
+    return float(pd.Series(ratios).median()) if ratios else None
+
+
+def _dividend_stability(events: list | None) -> bool | None:
+    """Trailing 12 mois ≥ 95 % des 12 mois précédents (None si pas de donnée)."""
+    if not events:
+        return None
+    df = pd.DataFrame([(pd.Timestamp(d), float(a)) for d, a in events],
+                      columns=["date", "amount"])
+    last = df["date"].max()
+    cur = df[df["date"] > last - pd.Timedelta(days=365)]["amount"].sum()
+    prev = df[(df["date"] > last - pd.Timedelta(days=730))
+              & (df["date"] <= last - pd.Timedelta(days=365))]["amount"].sum()
+    if prev <= 0:
+        return None
+    return bool(cur >= prev * 0.95)
 
 
 def _first(statement: dict | None, key: str):

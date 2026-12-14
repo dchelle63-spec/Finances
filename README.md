@@ -5,8 +5,9 @@ les valeurs françaises éligibles PEA / PEA-PME :
 
 - **Import** de données Yahoo Finance : prix 10 ans + fondamentaux (bilan,
   compte de résultat, cashflow), stockés en CSV/JSON locaux
-- **Screener** combinant bêta, endettement, marges, ROE, rendement du dividende
-  et position dans le canal long terme
+- **Screener** combinant bêta, endettement, marges et ROE (médiane des
+  exercices), qualité du dividende (rendement vs moyenne 5 ans, couverture
+  par le FCF, stabilité sur 5 ans) et position dans le canal long terme
 - **Canaux de régression logarithmique** ±1σ / ±2σ en échelle log (PNG par valeur)
 - **Interface Streamlit** : analyse par valeur, galerie de vignettes (taille
   réglable, mémorisée), fiche « métier » par société (secteur, capitalisation,
@@ -106,8 +107,14 @@ Autres fonctionnalités :
   industrie, pays, effectif, capitalisation, chiffre d'affaires, flux
   libres, valeur comptable, P/B, P/S, EV/EBITDA, taux de distribution,
   rendement moyen 5 ans et description de l'activité.
-- **Score screener** (0-6) affiché en vue analyse (détail des critères
-  dans un expander), en badge dans la galerie et en colonne des tableaux.
+- **Score qualité** (critères évaluables, affiché « X/N ») : bêta,
+  dette/FP, marge op. et ROE en **médiane sur les exercices disponibles**
+  (et non le seul dernier bilan), rendement ≥ 3 %, rendement ≥ **moyenne
+  5 ans** du dividende, **dividende couvert par le FCF**, dividende
+  **stable ou croissant sur 5 ans**, z-score ≤ 0. Affiché en vue analyse
+  (détail des critères dans un expander), en badge dans la galerie et en
+  colonne des tableaux ; l'écart rendement vs moyenne 5 ans apparaît en
+  vue analyse et en colonne « Rend vs moy5 (pts) ».
 - **Recherche restreinte à une liste** : la vue analyse permet de
   limiter la recherche aux valeurs d'une liste choisie.
 - **Filtres de galerie** regroupés dans un expander, avec compteur

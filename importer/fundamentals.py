@@ -11,6 +11,7 @@ INFO_KEYS = [
     "marketCap", "beta", "trailingPE", "forwardPE", "trailingEps",
     "dividendYield", "payoutRatio", "dividendRate",
     "fiveYearAvgDividendYield", "trailingAnnualDividendRate",
+    "sharesOutstanding",
     "debtToEquity", "totalDebt", "totalCash", "currentRatio",
     "grossMargins", "operatingMargins", "profitMargins", "returnOnEquity",
     "returnOnAssets", "revenueGrowth", "earningsGrowth",

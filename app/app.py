@@ -16,7 +16,7 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from analysis.regression import channel_summary, regression_channel  # noqa: E402
-from analysis.screener import quick_score  # noqa: E402
+from analysis.screener import quality_score  # noqa: E402
 from app.logos import fetch_logo_bytes  # noqa: E402
 from app.settings import load_settings, save_settings  # noqa: E402
 from config.universe import UNIVERSE  # noqa: E402
@@ -128,6 +128,22 @@ def get_events(ticker: str) -> dict:
     except Exception:  # noqa: BLE001
         return {"earnings": [], "dividends": [], "next_earnings": None,
                 "ex_dividend": None}
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_statements(ticker: str) -> dict:
+    """États financiers annuels (pour les médianes marge / ROE du score)."""
+    try:
+        return fundamentals.fetch_annual_statements(ticker)
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def get_score(ticker: str, info: dict, zscore: float | None) -> tuple:
+    """Score de qualité (score, critères évaluables, critères manqués)."""
+    return quality_score(info, zscore,
+                         dividend_events=get_events(ticker).get("dividends"),
+                         statements=get_statements(ticker))
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -262,7 +278,7 @@ def _style_map(styler, subset, func):
 
 TABLE_FORMATTERS = {
     "Cours (€)": "{:.2f}", "P/E": "{:.1f}", "Rendement %": "{:.1f} %",
-    "Payout %": "{:.0f} %", "Dette/FP": "{:.0f}", "Marge op. %": "{:.1f} %",
+    "Rend vs moy5 (pts)": "{:+.1f}", "Payout %": "{:.0f} %", "Dette/FP": "{:.0f}", "Marge op. %": "{:.1f} %",
     "ROE %": "{:.1f} %", "Croissance CA %": "{:.1f} %",
     "Croissance bénéf. %": "{:.1f} %", "Bêta": "{:.2f}", "Z-score": "{:+.2f}",
     "Tendance %/an": "{:.1f}", "Potentiel %": "{:.1f} %",
@@ -657,6 +673,17 @@ def metric_row(info: dict, summary: dict, df: pd.DataFrame) -> None:
     colored_metric(cols[6], "ROE", fmt(roe, pct=True),
                    rule_color(roe * 100 if roe is not None else None, "roe"))
     colored_metric(cols[7], "Z-score canal", f"{summary['zscore']:+.2f}", zcolor)
+    avg_yield = info.get("fiveYearAvgDividendYield")
+    if avg_yield is not None and avg_yield < 1:
+        avg_yield *= 100
+    if dy is not None and avg_yield:
+        diff = dy * 100 - avg_yield
+        diff_color = "#2ecc71" if diff >= 0 else "#e74c3c"
+        st.markdown(
+            f"<span style='font-size:0.85rem'>Rendement vs moyenne 5 ans : "
+            f"<span style='color:{diff_color};font-weight:600'>"
+            f"{diff:+.1f} pts</span> ({dy * 100:.1f} % vs {avg_yield:.1f} %)"
+            f"</span>", unsafe_allow_html=True)
 
 
 def extreme_discount_context(info: dict, df: pd.DataFrame, ticker: str) -> None:
@@ -904,17 +931,21 @@ def view_analysis(focus_ticker: str | None = None) -> None:
         upcoming.append(f"Prochain détachement : {events['ex_dividend'].strftime('%d/%m/%Y')}")
     footer = [channel_caption(summary, st.session_state.get("years_label", "10 ans"))]
     footer.extend(upcoming)
-    score, failed = quick_score(info, summary["zscore"])
-    footer.append(f"Score fondamentaux : {score}/6")
+    score, max_score, failed = get_score(ticker, info, summary["zscore"])
+    footer.append(f"Score qualité : {score}/{max_score}")
     footer.append("Données Yahoo Finance, à recouper avant toute décision.")
     st.caption(" · ".join(footer), unsafe_allow_html=True)
-    with st.expander(f"🎯 Détail du score screener ({score}/6)"):
+    with st.expander(f"🎯 Détail du score qualité ({score}/{max_score})"):
         if failed:
             st.markdown("Critères **non** respectés : " + " · ".join(f"_{f}_" for f in failed))
         else:
             st.markdown("Tous les critères sont respectés ✅")
-        st.caption("Bêta ≤ 0,9 · dette/FP ≤ 120 % · marge op. ≥ 8 % · ROE ≥ 8 % · "
-                   "rendement ≥ 3 % · z-score ≤ 0 (décote vs tendance).")
+        st.caption("Seuls les critères évaluables comptent (données absentes = "
+                   "ignoré). Bêta ≤ 0,9 · dette/FP ≤ 120 % · marge op. ≥ 8 % "
+                   "et ROE ≥ 8 % (médiane des exercices disponibles, pas le "
+                   "seul dernier bilan) · rendement ≥ 3 % · rendement ≥ "
+                   "moyenne 5 ans · dividende couvert par le FCF · dividende "
+                   "stable ou croissant sur 5 ans · z-score ≤ 0.")
     with st.expander("🏢 Entreprise & données clés"):
         business_section(info)
     with st.expander("📈 Historique du P/E"):
@@ -1087,8 +1118,9 @@ def view_gallery() -> None:
                         info = get_info(ticker)
                         profile = growth_class(info)
                         badge = f" · {profile[1]}" if profile else ""
-                        score, _ = quick_score(info, zm.get(ticker, {}).get("zscore"))
-                        badge += f" · ★ {score}/6"
+                        score, max_score, _ = get_score(ticker, info,
+                                                        zm.get(ticker, {}).get("zscore"))
+                        badge += f" · ★ {score}/{max_score}"
                         st.caption(f"**{display_name(ticker)}**{badge}")
                     with head_link:
                         st.markdown(
@@ -1127,7 +1159,12 @@ def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
         if div_yield is not None and div_yield > 1:
             div_yield = div_yield / 100.0
         payout = info.get("payoutRatio")
-        score, failed = quick_score(info, e.get("zscore"))
+        score, max_score, failed = get_score(t, info, e.get("zscore"))
+        avg_yield = info.get("fiveYearAvgDividendYield")
+        if avg_yield is not None and avg_yield < 1:
+            avg_yield *= 100
+        yield_diff = (round(div_yield * 100 - avg_yield, 1)
+                      if div_yield is not None and avg_yield else None)
 
         def r(key, digits=1, scale=1.0):
             v = info.get(key)
@@ -1136,10 +1173,11 @@ def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
         rows.append({
             "Valeur": f"{display_name(t)} ({t})",
             "Profil": profile[1] if profile else "—",
-            "Score": f"{score}/6",
+            "Score": f"{score}/{max_score}",
             "Cours (€)": round(price, 2) if price else None,
             "P/E": r("trailingPE"),
             "Rendement %": round(div_yield * 100, 1) if div_yield is not None else None,
+            "Rend vs moy5 (pts)": yield_diff,
             "Payout %": round(payout * 100) if payout is not None else None,
             "Dette/FP": r("debtToEquity", 0),
             "Marge op. %": r("operatingMargins", scale=100),
