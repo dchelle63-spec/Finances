@@ -374,7 +374,7 @@ def view_analysis() -> None:
     metric_row(info, summary)
     events = get_events(ticker) if st.session_state.get("show_events", True) else None
     st.plotly_chart(channel_figure(df, ticker, summary, events),
-                    use_container_width=True, theme="none")
+                    use_container_width=True, theme=None)
     upcoming = []
     if events and events.get("next_earnings"):
         upcoming.append(f"Prochains résultats : {events['next_earnings'].strftime('%d/%m/%Y')}")
@@ -447,7 +447,7 @@ def view_gallery() -> None:
                 summary = channel_summary(df)
                 events = get_events(ticker) if st.session_state.get("show_events", True) else None
                 st.plotly_chart(channel_figure(df, ticker, summary, events),
-                                use_container_width=True, theme="none")
+                                use_container_width=True, theme=None)
                 st.caption(channel_caption(summary, st.session_state.get("years_label", "10 ans")),
                            unsafe_allow_html=True)
 
