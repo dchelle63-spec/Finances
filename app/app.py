@@ -377,7 +377,7 @@ def view_analysis() -> None:
     upcoming = []
     if events and events.get("next_earnings"):
         upcoming.append(f"Prochains résultats : {events['next_earnings'].strftime('%d/%m/%Y')}")
-    if events.get("ex_dividend"):
+    if events and events.get("ex_dividend"):
         upcoming.append(f"Prochain détachement : {events['ex_dividend'].strftime('%d/%m/%Y')}")
     if upcoming:
         st.caption(" · ".join(upcoming))
