@@ -1,4 +1,4 @@
-"""Interface graphique Streamlit : analyse d'une valeur + galerie des favoris.
+"""Interface graphique Streamlit : analyse d'une valeur + galerie par listes.
 
 Lancement depuis la racine du projet :
     streamlit run app/app.py
@@ -20,20 +20,20 @@ from importer import fundamentals, prices as price_importer  # noqa: E402
 from importer.store import DataStore  # noqa: E402
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-FAVORITES_FILE = DATA_DIR / "favorites.json"
+LISTS_FILE = DATA_DIR / "lists.json"
 
 st.set_page_config(page_title="Screener PEA", page_icon=":chart:", layout="wide")
 
 
-def load_favorites() -> list[str]:
-    if FAVORITES_FILE.exists():
-        return json.loads(FAVORITES_FILE.read_text())
-    return ["AI.PA", "EDEN.PA", "TE.PA"]
+def load_lists() -> dict[str, list[str]]:
+    if LISTS_FILE.exists():
+        return json.loads(LISTS_FILE.read_text())
+    return {"Favoris": ["AI.PA", "EDEN.PA", "TE.PA"]}
 
 
-def save_favorites(tickers: list[str]) -> None:
-    FAVORITES_FILE.parent.mkdir(parents=True, exist_ok=True)
-    FAVORITES_FILE.write_text(json.dumps(tickers, indent=2))
+def save_lists(lists: dict[str, list[str]]) -> None:
+    LISTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    LISTS_FILE.write_text(json.dumps(lists, indent=2, ensure_ascii=False))
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -58,7 +58,12 @@ def get_info(ticker: str) -> dict:
         return {}
 
 
+def display_name(ticker: str) -> str:
+    return UNIVERSE.get(ticker, {}).get("name", ticker)
+
+
 def channel_figure(df: pd.DataFrame, ticker: str, summary: dict) -> go.Figure:
+    name = display_name(ticker)
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=df["date"], y=df["band_2u"], name="+2σ",
                              line=dict(width=1, dash="dot", color="#2d4059"), hoverinfo="skip"))
@@ -76,7 +81,7 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict) -> go.Figure:
                              line=dict(width=1.2, color="#1a1a2e"),
                              hovertemplate="%{x|%d/%m/%Y} : %{y:.2f} €<extra></extra>"))
     fig.update_layout(
-        title=f"{ticker} — canal de régression log 10 ans "
+        title=f"{name} ({ticker}) — canal de régression log 10 ans "
               f"(z-score {summary['zscore']}, tendance {summary['annual_trend_pct']} %/an)",
         yaxis=dict(type="log", title="Cours (log)"),
         height=560, margin=dict(l=20, r=20, t=60, b=20),
@@ -102,29 +107,55 @@ def metric_row(info: dict, summary: dict) -> None:
     cols[6].metric("Z-score canal", f"{summary['zscore']:+.2f}" if summary else "—")
 
 
+def search_tickers(query: str) -> list[str]:
+    """Tickers filtrés par la recherche (ticker ou nom, insensible à la casse)."""
+    if not query.strip():
+        return sorted(UNIVERSE)
+    q = query.strip().lower()
+    return [t for t in sorted(UNIVERSE)
+            if q in t.lower() or q in UNIVERSE[t]["name"].lower()]
+
+
 def view_analysis() -> None:
-    favorites = load_favorites()
-    labels = [f"{t} — {UNIVERSE.get(t, {}).get('name', '')}" for t in sorted(UNIVERSE)]
+    lists = load_lists()
+    query = st.sidebar.text_input("🔎 Rechercher une valeur", placeholder="ticker ou nom...")
+    matches = search_tickers(query)
+    if not matches:
+        st.sidebar.warning("Aucune valeur ne correspond à la recherche.")
+        return
+    labels = [f"{t} — {display_name(t)}" for t in matches]
     choice = st.sidebar.selectbox("Valeur analysée", labels, index=0)
     ticker = choice.split(" — ")[0]
 
-    star = "★ Favori" if ticker in favorites else "☆ Ajouter aux favoris"
-    if st.sidebar.button(star, use_container_width=True):
-        if ticker in favorites:
-            favorites.remove(ticker)
+    list_names = list(lists)
+    active_list = st.sidebar.selectbox("Liste active", list_names)
+
+    in_list = ticker in lists[active_list]
+    label = f"➖ Retirer de « {active_list} »" if in_list else f"➕ Ajouter à « {active_list} »"
+    if st.sidebar.button(label, use_container_width=True):
+        if in_list:
+            lists[active_list].remove(ticker)
         else:
-            favorites.append(ticker)
-        save_favorites(favorites)
+            lists[active_list].append(ticker)
+        save_lists(lists)
         st.rerun()
 
-    with st.spinner(f"Chargement de {ticker}..."):
+    new_name = st.sidebar.text_input("Nouvelle liste", placeholder="ex: Valeurs défensives")
+    if st.sidebar.button("Créer la liste (avec la valeur affichée)", use_container_width=True):
+        if new_name.strip() and new_name.strip() not in lists:
+            lists[new_name.strip()] = [ticker]
+            save_lists(lists)
+            st.rerun()
+
+    with st.spinner(f"Chargement de {display_name(ticker)}..."):
         df = get_channel(ticker)
     if df is None or df.empty:
-        st.error(f"Impossible de charger les données de {ticker}.")
+        st.error(f"Impossible de charger les données de {display_name(ticker)} ({ticker}).")
         return
     summary = channel_summary(df)
     info = get_info(ticker)
 
+    st.subheader(f"{display_name(ticker)} ({ticker})")
     metric_row(info, summary)
     st.plotly_chart(channel_figure(df, ticker, summary), use_container_width=True)
     st.caption("z < -1 : cours sous la bande -1σ (décote vs tendance) · z < -2 : extrême. "
@@ -132,18 +163,24 @@ def view_analysis() -> None:
 
 
 def view_gallery() -> None:
-    favorites = load_favorites()
-    if not favorites:
-        st.info("Aucun favori : ajoutez des valeurs depuis l'onglet Analyse.")
+    lists = load_lists()
+    if not lists:
+        st.info("Aucune liste : créez-en une depuis l'onglet Analyse.")
+        return
+    chosen = st.selectbox("Liste affichée", list(lists),
+                          index=min(len(lists) - 1, list(lists).index("Favoris")))
+    tickers = lists[chosen]
+    if not tickers:
+        st.info(f"La liste « {chosen} » est vide : ajoutez des valeurs depuis l'onglet Analyse.")
         return
     cols_per_row = 2
-    for i in range(0, len(favorites), cols_per_row):
+    for i in range(0, len(tickers), cols_per_row):
         cols = st.columns(cols_per_row)
-        for col, ticker in zip(cols, favorites[i:i + cols_per_row]):
+        for col, ticker in zip(cols, tickers[i:i + cols_per_row]):
             with col:
                 df = get_channel(ticker)
                 if df is None or df.empty:
-                    st.warning(f"{ticker} : données indisponibles")
+                    st.warning(f"{display_name(ticker)} ({ticker}) : données indisponibles")
                     continue
                 st.plotly_chart(channel_figure(df, ticker, channel_summary(df)),
                                 use_container_width=True)
@@ -151,7 +188,8 @@ def view_gallery() -> None:
 
 def main() -> None:
     st.sidebar.title("Screener PEA / PEA-PME")
-    view = st.sidebar.radio("Vue", ["Analyse d'une valeur", "Galerie des favoris"])
+    st.sidebar.caption(f"{len(UNIVERSE)} valeurs suivies")
+    view = st.sidebar.radio("Vue", ["Analyse d'une valeur", "Galerie des listes"])
     if view == "Analyse d'une valeur":
         view_analysis()
     else:

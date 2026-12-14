@@ -45,14 +45,22 @@ streamlit run app/app.py
 ```
 
 Deux vues :
-- **Analyse d'une valeur** : liste déroulante de l'univers, graphique
-  interactif du canal (zoom, survol), indicateurs clés (bêta, P/E,
-  rendement, dette, marges, ROE, z-score), bouton d'ajout aux favoris.
-- **Galerie des favoris** : tous les graphiques des valeurs favorites
-  côte à côte (favoris stockés dans `data/favorites.json`).
+- **Analyse d'une valeur** : recherche (ticker ou nom), liste déroulante,
+  graphique interactif du canal (zoom, survol) avec le nom de la société
+  en titre, indicateurs clés (bêta, P/E, rendement, dette, marges, ROE,
+  z-score), gestion des listes personnalisées dans la barre latérale.
+- **Galerie des listes** : tous les graphiques de la liste choisie côte
+  à côte (listes stockées dans `data/lists.json`).
 
 Les données d'une valeur manquante sont importées automatiquement au
 premier affichage.
+
+## Univers
+
+`config/universe.py` contient ~86 valeurs SBF 120 (+ quelques PEA-PME)
+dont les tickers ont été vérifiés sur Yahoo Finance. Les valeurs délistées
+ou mal mappées par Yahoo (Vallourec, Vusion, Emeis...) sont écartées et
+documentées en tête de fichier.
 
 ## Structure
 
