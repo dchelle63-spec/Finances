@@ -96,26 +96,55 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict) -> go.Figure:
                              line=dict(width=1, dash="dot", color="#2d4059"), hoverinfo="skip"))
     fig.add_trace(go.Scatter(x=df["date"], y=df["band_2d"], name="-2σ",
                              line=dict(width=1, dash="dot", color="#2d4059"),
-                             fill="tonexty", fillcolor="rgba(122,165,216,0.05)", hoverinfo="skip"))
+                             fill="tonexty", fillcolor="rgba(122,165,216,0.04)", hoverinfo="skip"))
     fig.add_trace(go.Scatter(x=df["date"], y=df["band_1u"], name="+1σ",
                              line=dict(width=1, color="#7aa5d8"), hoverinfo="skip"))
     fig.add_trace(go.Scatter(x=df["date"], y=df["band_1d"], name="-1σ",
                              line=dict(width=1, color="#7aa5d8"),
-                             fill="tonexty", fillcolor="rgba(122,165,216,0.12)", hoverinfo="skip"))
-    fig.add_trace(go.Scatter(x=df["date"], y=df["trend"], name="Régression",
+                             fill="tonexty", fillcolor="rgba(122,165,216,0.07)", hoverinfo="skip"))
+
+    zones = [
+        ((df["zscore"] < -2), "rgba(231,76,60,0.40)", "≥ +2σ / ≤ -2σ : extrême", "red"),
+        (((df["zscore"] >= -2) & (df["zscore"] < -1)), "rgba(46,204,113,0.45)",
+         "-1σ à -2σ : décote forte", "green"),
+        (((df["zscore"] >= -1) & (df["zscore"] < 0)), "rgba(46,204,113,0.20)",
+         "0 à -1σ : décote", "lightgreen"),
+        (((df["zscore"] >= 0) & (df["zscore"] < 1)), "rgba(241,196,15,0.30)",
+         "0 à +1σ : surcote légère", "yellow"),
+        (((df["zscore"] >= 1) & (df["zscore"] < 2)), "rgba(230,126,34,0.35)",
+         "+1σ à +2σ : surcote forte", "orange"),
+    ]
+    x = df["date"]
+    for mask, color, label, key in zones:
+        base = df["trend"].where(mask)
+        upper = df["close"].where(mask)
+        fig.add_trace(go.Scatter(x=x, y=base, name=label, legendgroup=f"zone_{key}",
+                                 line=dict(width=0), hoverinfo="skip", showlegend=False))
+        fig.add_trace(go.Scatter(x=x, y=upper, name=label, legendgroup=f"zone_{key}",
+                                 fill="tonexty", fillcolor=color,
+                                 line=dict(width=0), hoverinfo="skip",
+                                 showlegend=key in ("green", "yellow")))
+
+    fig.add_trace(go.Scatter(x=x, y=df["trend"], name="Régression",
                              line=dict(width=1.5, dash="dash", color="#e94560")))
-    fig.add_trace(go.Scatter(x=df["date"], y=df["close"], name="Cours",
+    fig.add_trace(go.Scatter(x=x, y=df["close"], name="Cours",
                              line=dict(width=1.2, color="#1a1a2e"),
                              hovertemplate="%{x|%d/%m/%Y} : %{y:.2f} €<extra></extra>"))
     fig.update_layout(
-        title=f"{name} ({ticker}) — canal de régression log 10 ans "
-              f"(z-score {summary['zscore']}, tendance {summary['annual_trend_pct']} %/an)",
+        title=f"{name} ({ticker})",
         yaxis=dict(type="log", title="Cours (log)"),
         height=560, margin=dict(l=20, r=20, t=60, b=20),
-        legend=dict(orientation="h", yanchor="bottom", y=1.0),
+        legend=dict(orientation="h", yanchor="bottom", y=1.0, font=dict(size=11)),
         hovermode="x unified",
     )
     return fig
+
+
+def channel_caption(summary: dict) -> str:
+    return (f"Canal de régression logarithmique 10 ans · z-score : {summary['zscore']:+.2f} · "
+            f"tendance : {summary['annual_trend_pct']} %/an · "
+            f"bande cours-régression colorée selon la position : vert = décote, "
+            f"jaune/orange/rouge = surcote")
 
 
 def metric_row(info: dict, summary: dict) -> None:
@@ -186,6 +215,7 @@ def view_analysis() -> None:
     st.subheader(f"{display_name(ticker)} ({ticker})")
     metric_row(info, summary)
     st.plotly_chart(channel_figure(df, ticker, summary), use_container_width=True)
+    st.caption(channel_caption(summary))
     st.caption("z < -1 : cours sous la bande -1σ (décote vs tendance) · z < -2 : extrême. "
                "Données Yahoo Finance, à recouper avant toute décision.")
 
@@ -210,8 +240,10 @@ def view_gallery() -> None:
                 if df is None or df.empty:
                     st.warning(f"{display_name(ticker)} ({ticker}) : données indisponibles")
                     continue
-                st.plotly_chart(channel_figure(df, ticker, channel_summary(df)),
+                summary = channel_summary(df)
+                st.plotly_chart(channel_figure(df, ticker, summary),
                                 use_container_width=True)
+                st.caption(channel_caption(summary))
 
 
 def main() -> None:
