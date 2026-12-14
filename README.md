@@ -51,6 +51,19 @@ Chaque vignette de la galerie propose un lien « Ouvrir l'analyse dans un
 nouvel onglet » ; l'analyse directe d'une valeur est aussi adressable par URL :
 `?view=analyse&ticker=AI.PA`.
 
+## Performance / cache
+
+Deux niveaux de cache :
+
+- **Mémoire** (Streamlit) : canaux de régression, réglages, listes —
+  recalculés uniquement à expiration ou redémarrage.
+- **Disque** (`data/cache/`, non versionné) : fondamentaux, événements,
+  news, états financiers et historique P/E Yahoo survivent aux
+  redémarrages — fondamentaux 6 h, événements 12 h, news 6 h, états
+  financiers et P/E 7 jours. Les réponses vides ne sont pas mises en
+  cache. Le bouton « 🔄 Actualiser les données » de la barre latérale
+  vide les deux caches et re-télécharge tout.
+
 ## EODHD (optionnel)
 
 Yahoo ne fournit que ~4 exercices de BNA. Avec une clé API EODHD

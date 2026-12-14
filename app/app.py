@@ -22,8 +22,14 @@ from app.settings import load_settings, save_settings  # noqa: E402
 from config.universe import UNIVERSE  # noqa: E402
 from importer import events as events_importer  # noqa: E402
 from importer import eodhd as eodhd_importer  # noqa: E402
+from importer import diskcache  # noqa: E402
 from importer import fundamentals, prices as price_importer  # noqa: E402
 from importer.store import DataStore  # noqa: E402
+
+# Durées de validité du cache disque (heures) : les fondamentaux et
+# états financiers bougent lentement, les news plus vite.
+DISK_TTL_HOURS = {"info": 6, "events": 12, "statements": 168, "news": 6,
+                  "pe": 168}
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 LISTS_FILE = DATA_DIR / "lists.json"
@@ -115,28 +121,47 @@ def get_channel(ticker: str, years: int | None) -> pd.DataFrame | None:
 
 @st.cache_data(ttl=86400, show_spinner=False)
 def get_info(ticker: str) -> dict:
+    disk = diskcache.load(f"info_{ticker}", DISK_TTL_HOURS["info"])
+    if disk is not None:
+        return disk
     try:
-        return fundamentals.fetch_info(ticker)
+        data = fundamentals.fetch_info(ticker)
     except Exception:  # noqa: BLE001
         return {}
+    if data:
+        diskcache.save(f"info_{ticker}", data)
+    return data
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
 def get_events(ticker: str) -> dict:
+    disk = diskcache.load(f"events_{ticker}", DISK_TTL_HOURS["events"])
+    if disk is not None:
+        return disk
     try:
-        return events_importer.fetch_events(ticker)
+        data = events_importer.fetch_events(ticker)
     except Exception:  # noqa: BLE001
         return {"earnings": [], "dividends": [], "next_earnings": None,
                 "ex_dividend": None}
+    if any((data.get("earnings"), data.get("dividends"),
+            data.get("next_earnings"), data.get("ex_dividend"))):
+        diskcache.save(f"events_{ticker}", data)
+    return data
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
 def get_statements(ticker: str) -> dict:
     """États financiers annuels (pour les médianes marge / ROE du score)."""
+    disk = diskcache.load(f"statements_{ticker}", DISK_TTL_HOURS["statements"])
+    if disk is not None:
+        return disk
     try:
-        return fundamentals.fetch_annual_statements(ticker)
+        data = fundamentals.fetch_annual_statements(ticker)
     except Exception:  # noqa: BLE001
         return {}
+    if any(df is not None and not df.empty for df in data.values()):
+        diskcache.save(f"statements_{ticker}", data)
+    return data
 
 
 def get_score(ticker: str, info: dict, zscore: float | None) -> tuple:
@@ -148,10 +173,16 @@ def get_score(ticker: str, info: dict, zscore: float | None) -> tuple:
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def get_news(ticker: str) -> list[dict]:
+    disk = diskcache.load(f"news_{ticker}", DISK_TTL_HOURS["news"])
+    if disk is not None:
+        return disk
     try:
-        return fundamentals.fetch_news(ticker)
+        data = fundamentals.fetch_news(ticker)
     except Exception:  # noqa: BLE001
         return []
+    if data:
+        diskcache.save(f"news_{ticker}", data)
+    return data
 
 
 REC_FR = {
@@ -466,6 +497,9 @@ def get_pe_history(ticker: str) -> tuple[pd.Series | None, str]:
                 return eps.sort_index(), "EODHD"
         except (TypeError, ValueError):
             pass
+    disk = diskcache.load(f"pe_{ticker}", DISK_TTL_HOURS["pe"])
+    if disk is not None:
+        return disk
     try:
         stmts = fundamentals.fetch_annual_statements(ticker)
         stmt = stmts.get("income_statement")
@@ -474,7 +508,10 @@ def get_pe_history(ticker: str) -> tuple[pd.Series | None, str]:
         row = stmt.loc["Diluted EPS"]
         eps = pd.Series({pd.Timestamp(k): float(v) for k, v in row.items()
                          if v is not None and pd.notna(v)}).dropna()
-        return (eps.sort_index() if len(eps) >= 2 else None), "yahoo"
+        result = (eps.sort_index() if len(eps) >= 2 else None), "yahoo"
+        if result[0] is not None:
+            diskcache.save(f"pe_{ticker}", result)
+        return result
     except Exception:  # noqa: BLE001
         return None, "yahoo"
 
@@ -1394,6 +1431,12 @@ def main() -> None:
     st.session_state["years_label"] = years_label
     st.session_state["show_events"] = st.sidebar.checkbox(
         "Marquer les annonces (résultats, dividendes)", value=True)
+    if st.sidebar.button("🔄 Actualiser les données", use_container_width=True):
+        st.cache_data.clear()
+        diskcache.clear()
+        st.rerun()
+    st.sidebar.caption("Actualise prix, fondamentaux, événements et news "
+                       "(cache disque vidé).")
 
     query = st.query_params
     focus = query.get("ticker")
