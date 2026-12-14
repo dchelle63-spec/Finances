@@ -96,7 +96,9 @@ Quatre vues :
   z-score, zone, tendance) triable par colonne.
 - **Réglages** : seuils σ des zones (forte, extrême), couleurs de chaque
   zone (appliquées aux graphiques, compteurs et listes), seuils des
-  profils de croissance. Sauvegardés dans `data/settings.json`.
+  profils de croissance, et **glossaire** des indicateurs (canal, z-score,
+  zones, P/E, rendement, payout, Dette/FP, marge op., ROE, score qualité,
+  cohérence décote, consensus…). Sauvegardés dans `data/settings.json`.
 
 Profils de croissance (croissance annuelle du CA, Yahoo) :
 🚀 Hypercroissance ≥ 20 %/an · 📈 Croissance ≥ 5 %/an · 🐢 Croissance

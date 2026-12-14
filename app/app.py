@@ -1337,11 +1337,125 @@ def view_manage() -> None:
                key_prefix="gestion")
 
 
+GLOSSARY = [
+    ("Canal & zones", [
+        ("Canal de régression",
+         "Droite ajustée sur le logarithme du cours sur tout l'historique "
+         "(fenêtre Max) : c'est la tendance prix long terme, exprimée en "
+         "%/an. Elle ne « sait » rien des fondamentaux : elle décrit ce que "
+         "le marché a valorisé, pas ce que la société vaut."),
+        ("Bandes ±1σ / ±2σ",
+         "Couloirs autour de la droite, construits sur l'écart-type (σ) des "
+         "écarts entre le cours et la droite. Environ 2 séances sur 3 "
+         "restent entre ±1σ et 19 sur 20 entre ±2σ."),
+        ("Z-score",
+         "Position du cours actuel dans le canal, en unités de σ : 0 = sur "
+         "la tendance, −1 = à la bande basse −1σ, +2 = bande haute +2σ. "
+         "C'est la mesure de sur/sous-évaluation relative à l'histoire de "
+         "la valeur elle-même."),
+        ("Zones",
+         "Décote extrême (z < −2σ) · forte décote (z < −σ) · décote légère "
+         "(−σ < z < 0) · surcote légère (0 < z < +σ) · forte surcote "
+         "(z > +σ) · surcote extrême (z > +2σ). Les seuils sont réglables "
+         "dans l'onglet Zones & graphique."),
+        ("Fenêtre Max",
+         "La régression utilise tout l'historique disponible du cours "
+         "(≈ 10 ans et plus), ce qui ancre la tendance sur un cycle complet "
+         "plutôt que sur les seuls derniers mois."),
+    ]),
+    ("Valorisation & dividende", [
+        ("Bêta",
+         "Sensibilité du cours aux mouvements du marché : 1 = comme le "
+         "marché, > 1 = amplifie, < 1 = plus defensif. Un bêta faible rend "
+         "les z-scores plus stables ; un bêta élevé gonfle artificiellement "
+         "les bandes du canal."),
+        ("P/E",
+         "Cours / bénéfice par action des 12 derniers mois (trailing). "
+         "Nombre d'années de bénéfices actuels que « paie » le cours. À "
+         "comparer à la médiane historique de la valeur et à son secteur, "
+         "pas à une norme absolue."),
+        ("EPS / BNA",
+         "Bénéfice par action (earnings per share), base du P/E et de la "
+         "croissance des bénéfices utilisée dans la cohérence décote."),
+        ("Rendement",
+         "Dividende des 12 derniers mois / cours. 100 € de cours payant 3 € "
+         "de dividende = 3 %. Seule une partie du retour total : la "
+         "croissance du cours fait le reste."),
+        ("Rend vs moy5 (pts)",
+         "Écart entre le rendement actuel et la moyenne des 5 dernières "
+         "années, en points de %. Un rendement nettement au-dessus de sa "
+         "moyenne historique signale souvent un cours déprimé (ou un "
+         "dividende exceptionnel à vérifier)."),
+        ("Payout %",
+         "Part du bénéfice distribuée en dividendes. Sous ~60 % le "
+         "dividende est généralement confortable ; au-delà de ~80 % il "
+         "dépend de la stabilité des résultats."),
+        ("Dividende couvert par FCF",
+         "Le free cash flow (trésorerie réellement générée) couvre-t-il le "
+         "dividende versé ? Plus robuste que le payout comptable : une "
+         "société peut afficher un bénéfice sans cash."),
+    ]),
+    ("Qualité financière", [
+        ("Dette/FP",
+         "Dette nette / fonds propres (gearing), en %. Au-dessus de ~100 % "
+         "l'endettement pèse : il amplifie les difficultés en retournement "
+         "et rend le dividende fragile."),
+        ("Marge op. %",
+         "Résultat opérationnel / chiffre d'affaires. La médiane des ~4 "
+         "derniers exercices est utilisée pour lisser les années "
+         "exceptionnelles. Reflète le pouvoir de fixation des prix."),
+        ("ROE",
+         "Return on equity : bénéfice / fonds propres. La médiane des ~4 "
+         "derniers exercices mesure l'efficacité à faire fructifier les "
+         "capitaux propres ; > ~10 % de façon répétée est un marqueur de "
+         "qualité."),
+        ("Score qualité (X/N)",
+         "Note sur N critères évaluables : bêta, Dette/FP, marge op., ROE, "
+         "rendement ≥ 3 %, rendement ≥ moyenne 5 ans, dividende couvert par "
+         "le FCF, dividende stable, z ≤ 0. Vise la qualité, pas la "
+         "valorisation : il se lit avec le z-score."),
+    ]),
+    ("Croissance & signaux", [
+        ("Croissance CA / bénéfices",
+         "Variation annuelle du chiffre d'affaires et des bénéfices "
+         "(Yahoo, dernier exercice). Brut de cyclisme et d'effets de base : "
+         "à lire sur plusieurs années."),
+        ("Profils 🚀 📈 🐢",
+         "Classement selon la croissance du CA : hypercroissance (≥ seuil "
+         "🚀), croissance (≥ seuil 📈), faible en dessous — seuils "
+         "réglables dans l'onglet Indicateurs."),
+        ("Cohérence décote",
+         "Écart entre (croissance EPS médiane + rendement) et la tendance "
+         "prix du canal. ≥ −2 pts : la croissance suit la tendance, une "
+         "décote serait vraisemblablement excessive (vert) ; −2 à −10 pts : "
+         "croissance modérément en retrait (orange) ; < −10 pts : le marché "
+         "valorisait plus de croissance que la société n'en délivre — "
+         "décote suspecte, risque de casse de régime (rouge)."),
+        ("Consensus / Potentiel %",
+         "Recommandation moyenne des analystes (achat à vente) et objectif "
+         "de cours moyen, en % au-dessus/en-dessous du cours (Yahoo). "
+         "Opinion retardée sur l'action : un indice, pas un signal."),
+        ("Var. 52 semaines / écart au plus haut",
+         "Performance sur un an glissant et distance au plus haut des 52 "
+         "dernières semaines. Contexte de momentum, utile pour repérer une "
+         "chute brutale à mettre en regard des fondamentaux."),
+    ]),
+]
+
+
 def view_settings() -> None:
     s = load_settings()
-    tab_zones, tab_ind, tab_cons, tab_src = st.tabs(
+    tab_zones, tab_ind, tab_cons, tab_src, tab_glo = st.tabs(
         ["🏞️ Zones & graphique", "📊 Indicateurs", "🧑‍💼 Consensus analystes",
-         "🔑 Sources de données"])
+         "🔑 Sources de données", "📖 Glossaire"])
+
+    with tab_glo:
+        st.caption("Définitions des indicateurs affichés dans l'application. "
+                   "Les seuils chiffrés cités sont ceux des réglages par défaut.")
+        for section, entries in GLOSSARY:
+            st.markdown(f"**{section}**")
+            for term, definition in entries:
+                st.markdown(f"- **{term}** — {definition}")
 
     with tab_zones:
         st.markdown("**Seuils des zones**")
