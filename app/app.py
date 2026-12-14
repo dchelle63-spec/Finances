@@ -495,11 +495,12 @@ def _price_at(df: pd.DataFrame, d) -> float | None:
 
 
 def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
-                   events: dict | None = None) -> go.Figure:
+                   events: dict | None = None, height: int = 560) -> go.Figure:
     name = display_name(ticker)
     zone = current_zone(summary["zscore"])
     label = ZONE_LABELS[zone]
     color = zone_color(zone)
+    compact = height < 340
     fig = go.Figure()
 
     lines = [
@@ -573,11 +574,18 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
                                      hovertemplate="Dividende %{x|%d/%m/%Y} : "
                                                    "%{customdata:.2f} €<extra></extra>"))
     fig.update_layout(
-        title=f"{name} ({ticker}) — {label}",
-        yaxis=dict(type="log", title="Cours (log)"),
-        height=560, margin=dict(l=20, r=20, t=60, b=90),
-        legend=dict(orientation="h", yanchor="top", y=-0.12,
-                    font=dict(size=11), tracegroupgap=4),
+        title=(f"{name} ({ticker})"
+               if compact else f"{name} ({ticker}) — {label}"),
+        title_font_size=12 if compact else None,
+        yaxis=dict(type="log",
+                   title="Cours (log)" if not compact else None),
+        height=height,
+        margin=dict(l=10 if compact else 20, r=10 if compact else 20,
+                    t=30 if compact else 60, b=16 if compact else 90),
+        legend=(dict(orientation="h", yanchor="top", y=-0.12,
+                     font=dict(size=11), tracegroupgap=4)
+                if not compact else None),
+        showlegend=not compact,
         hovermode="x unified",
     )
     return fig
@@ -887,7 +895,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
     if consensus:
         st.markdown(consensus, unsafe_allow_html=True)
     events = get_events(ticker) if st.session_state.get("show_events", True) else None
-    st.plotly_chart(channel_figure(df, ticker, summary, events),
+    st.plotly_chart(channel_figure(df, ticker, summary, events, height=560),
                     use_container_width=True, height=560, theme=None)
     upcoming = []
     if events and events.get("next_earnings"):
@@ -1044,7 +1052,9 @@ def view_gallery() -> None:
     if cols_per_row != gallery.get("cols_per_row"):
         gallery["cols_per_row"] = cols_per_row
         save_settings(settings)
-    chart_height = max(160, int(880 / cols_per_row * 0.62))
+    # Hauteur proportionnelle à la largeur estimée de colonne (~1050 px
+    # de contenu), ratio ~0.55, avec un plancher pour rester lisible.
+    chart_height = max(170, int(1050 / cols_per_row * 0.55))
 
     if len(tickers) > 12:
         display_mode = st.radio("Affichage", ["Graphiques", "Tableau compact"],
@@ -1094,7 +1104,8 @@ def view_gallery() -> None:
                         continue
                     summary = channel_summary(df)
                     events = get_events(ticker) if st.session_state.get("show_events", True) else None
-                    st.plotly_chart(channel_figure(df, ticker, summary, events),
+                    st.plotly_chart(channel_figure(df, ticker, summary, events,
+                                                   height=chart_height),
                                     use_container_width=True, height=chart_height, theme=None)
                     st.caption(channel_caption(summary, st.session_state.get("years_label", "10 ans")),
                                unsafe_allow_html=True)
