@@ -86,7 +86,7 @@ def _snapshot_row(ticker: str, label: str, info: dict, n_prices: int) -> dict:
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Import Yahoo Finance (prix + fondamentaux)")
     p.add_argument("--tickers", help="tickers séparés par des virgules (défaut: univers)")
-    p.add_argument("--period", default="10y", help="période de prix (défaut: 10y)")
+    p.add_argument("--period", default="max", help="période de prix (défaut: max, depuis l introduction en bourse)")
     p.add_argument("--out", default="data", help="dossier de sortie (défaut: data)")
     p.add_argument("--pause", type=float, default=1.0, help="pause entre tickers en s")
     p.add_argument("--no-index", action="store_true", help="ne pas importer le CAC 40")

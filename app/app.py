@@ -65,18 +65,42 @@ def save_lists(lists: dict[str, list[str]]) -> None:
     LISTS_FILE.write_text(json.dumps(lists, indent=2, ensure_ascii=False))
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
-def get_channel(ticker: str) -> pd.DataFrame | None:
-    """Historique + canal de régression ; importe les données si absentes."""
+PERIOD_OPTIONS = {"10 ans": 10, "20 ans": 20, "30 ans": 30, "Max": None}
+MAX_HISTORY_DAYS = 12500
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_prices(ticker: str, years: int | None) -> pd.DataFrame | None:
+    """Historique de prix complet (import Yahoo 'max') ; retélécharge si la
+    fenêtre demandée dépasse les données stockées."""
     path = DATA_DIR / "prices" / f"{ticker.replace('.', '_')}.csv"
-    if not path.exists():
-        try:
-            store = DataStore(DATA_DIR)
-            df = price_importer.fetch_prices(ticker, "10y")
-            store.save_prices(ticker, df)
-        except Exception:  # noqa: BLE001
-            return None
-    return regression_channel(pd.read_csv(path, parse_dates=["date"]))
+    needed_days = MAX_HISTORY_DAYS if years is None else years * 365.25
+    if path.exists():
+        df = pd.read_csv(path, parse_dates=["date"])
+        if len(df) >= 2:
+            span_days = (df["date"].iloc[-1] - df["date"].iloc[0]).days
+            if span_days >= needed_days * 0.98:
+                return df
+    try:
+        store = DataStore(DATA_DIR)
+        df = price_importer.fetch_prices(ticker, "max")
+        store.save_prices(ticker, df)
+        return df
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def get_channel(ticker: str, years: int | None) -> pd.DataFrame | None:
+    """Canal de régression sur la fenêtre choisie."""
+    df = get_prices(ticker, years)
+    if df is None or df.empty:
+        return None
+    if years is not None:
+        cutoff = df["date"].max() - pd.DateOffset(years=years)
+        df = df[df["date"] >= cutoff]
+    if len(df) < 250:
+        return None
+    return regression_channel(df.reset_index(drop=True))
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
@@ -169,10 +193,10 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict) -> go.Figure:
     return fig
 
 
-def channel_caption(summary: dict) -> str:
+def channel_caption(summary: dict, years_label: str) -> str:
     zone = current_zone(summary["zscore"])
     _, color = ZONE_LABELS[zone]
-    return (f"Canal de régression logarithmique 10 ans · zone active : "
+    return (f"Canal de régression logarithmique {years_label} · zone active : "
             f"<span style='color:{color};font-weight:600'>{ZONE_LABELS[zone][0]}</span> · "
             f"z-score : {summary['zscore']:+.2f} · tendance : {summary['annual_trend_pct']} %/an")
 
@@ -254,9 +278,10 @@ def view_analysis() -> None:
             st.rerun()
 
     with st.spinner(f"Chargement de {display_name(ticker)}..."):
-        df = get_channel(ticker)
+        df = get_channel(ticker, st.session_state.get("years"))
     if df is None or df.empty:
-        st.error(f"Impossible de charger les données de {display_name(ticker)} ({ticker}).")
+        st.error(f"Données insuffisantes pour {display_name(ticker)} ({ticker}) "
+                 f"sur la fenêtre choisie (valeur cotée plus récemment ?).")
         return
     summary = channel_summary(df)
     info = get_info(ticker)
@@ -264,7 +289,8 @@ def view_analysis() -> None:
     st.subheader(f"{display_name(ticker)} ({ticker})")
     metric_row(info, summary)
     st.plotly_chart(channel_figure(df, ticker, summary), use_container_width=True)
-    st.caption(channel_caption(summary), unsafe_allow_html=True)
+    st.caption(channel_caption(summary, st.session_state.get("years_label", "10 ans")),
+               unsafe_allow_html=True)
     st.caption("Données Yahoo Finance, à recouper avant toute décision.")
 
 
@@ -284,19 +310,23 @@ def view_gallery() -> None:
         cols = st.columns(cols_per_row)
         for col, ticker in zip(cols, tickers[i:i + cols_per_row]):
             with col:
-                df = get_channel(ticker)
+                df = get_channel(ticker, st.session_state.get("years"))
                 if df is None or df.empty:
                     st.warning(f"{display_name(ticker)} ({ticker}) : données indisponibles")
                     continue
                 summary = channel_summary(df)
                 st.plotly_chart(channel_figure(df, ticker, summary),
                                 use_container_width=True)
-                st.caption(channel_caption(summary), unsafe_allow_html=True)
+                st.caption(channel_caption(summary, st.session_state.get("years_label", "10 ans")),
+                           unsafe_allow_html=True)
 
 
 def main() -> None:
     st.sidebar.title("Screener PEA / PEA-PME")
     st.sidebar.caption(f"{len(all_ticker_names())} valeurs suivies")
+    years_label = st.sidebar.selectbox("Fenêtre du canal", list(PERIOD_OPTIONS))
+    st.session_state["years"] = PERIOD_OPTIONS[years_label]
+    st.session_state["years_label"] = years_label
     view = st.sidebar.radio("Vue", ["Analyse d'une valeur", "Galerie des listes"])
     if view == "Analyse d'une valeur":
         view_analysis()

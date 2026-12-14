@@ -87,6 +87,20 @@ scripts/                points d'entrée CLI
 data/                   sorties (non versionnées)
 ```
 
+## Historique et fenêtre du canal
+
+Les prix sont importés **depuis l'introduction en bourse** (`period="max"`,
+souvent 20-30 ans chez Yahoo, moins pour les introductions récentes).
+La **fenêtre du canal** (10 / 20 / 30 ans ou Max) se choisit dans la barre
+latérale de l'interface et s'applique à l'analyse et à la galerie ; la
+régression est recalculée sur la fenêtre. Pour étendre des CSV existants
+importés avant ce changement : relancez `python scripts\import_universe.py`
+(les fichiers sont réécrits) ou supprimez `data\prices\`.
+
+Attention : sur 20-30 ans, la droite de régression intègre des changements
+structurels (périmètre, sectorisation, crises) — la décote y est plus
+indicative que sur 10 ans.
+
 ## Limites connues (Yahoo Finance)
 
 - Fondamentaux des petites valeurs parfois absents ou approximatifs (à
