@@ -441,13 +441,16 @@ def current_zone(zscore: float) -> str:
     return "extreme_high"
 
 
-def growth_class(info: dict) -> tuple[str, str] | None:
-    rev = info.get("revenueGrowth")
-    if rev is None:
+def growth_class(info: dict, statements: dict | None = None) -> tuple[str, str] | None:
+    growth = (earnings_growth_median(statements)
+              if statements else None)
+    if growth is None:
+        growth = info.get("earningsGrowth")
+    if growth is None:
         return None
     thresholds = load_settings()["growth"]
-    pct = rev * 100
-    detail = f" · CA {pct:+.0f} %"
+    pct = growth * 100
+    detail = f" · BPA {pct:+.0f} %/an"
     if pct >= thresholds["hyper_min"]:
         return ("hyper", GROWTH_LABELS["hyper"] + detail)
     if pct >= thresholds["growth_min"]:
@@ -962,7 +965,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
     with head_logo:
         company_logo(ticker, 44)
     with head_title:
-        profile = growth_class(info)
+        profile = growth_class(info, get_statements(ticker))
         badge = f" · {profile[1]}" if profile else ""
         st.subheader(f"{display_name(ticker)} ({ticker}){badge}")
     yield_note = metric_row(info, summary, df, score=(score, max_score))
@@ -1105,7 +1108,7 @@ def view_gallery() -> None:
                     if e["trend"] < min_trend:
                         return False
                     if selected_growth:
-                        g = growth_class(get_info(t))
+                        g = growth_class(get_info(t), get_statements(t))
                         if g is None or g[0] not in selected_growth:
                             return False
                     if coherent_only and not coherence_filter(
@@ -1208,7 +1211,9 @@ def view_gallery() -> None:
                                      else "—")
                         profile_short = ({ "hyper": "🚀", "croissance": "📈",
                                            "faible": "🐢"}.get(profile[0], "")
-                                         if (profile := growth_class(info)) else "")
+                                         if (profile := growth_class(
+                                             info, get_statements(ticker)))
+                                         else "")
                         st.markdown(
                             f"<div style='font-size:0.95rem;line-height:1.3'>"
                             f"<b>{display_name(ticker)} ({ticker})</b> "
@@ -1247,7 +1252,7 @@ def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
     rows = []
     for t in tickers:
         info = get_info(t)
-        profile = growth_class(info)
+        profile = growth_class(info, get_statements(t))
         e = zm.get(t, {})
         price = info.get("currentPrice") or info.get("regularMarketPrice")
         rev = info.get("revenueGrowth")
@@ -1426,9 +1431,10 @@ GLOSSARY = [
          "(Yahoo, dernier exercice). Brut de cyclisme et d'effets de base : "
          "à lire sur plusieurs années."),
         ("Profils 🚀 📈 🐢",
-         "Classement selon la croissance du CA : hypercroissance (≥ seuil "
-         "🚀), croissance (≥ seuil 📈), faible en dessous — seuils "
-         "réglables dans l'onglet Indicateurs."),
+         "Classement selon la croissance du bénéfice par action (médiane "
+         "des ~3 derniers exercices, sinon dernier exercice Yahoo) : "
+         "hypercroissance (≥ seuil 🚀), croissance (≥ seuil 📈), faible en "
+         "dessous — seuils réglables dans l'onglet Indicateurs."),
         ("Cohérence décote",
          "Écart entre (croissance EPS médiane + rendement) et la tendance "
          "prix du canal. ≥ −2 pts : la croissance suit la tendance, une "
@@ -1481,10 +1487,11 @@ def view_settings() -> None:
                     ZONE_LABELS[key], s["colors"].get(key, "#888888"),
                     key=f"color_{key}")
         st.markdown("**Profils de croissance**")
-        st.caption("Classement selon la croissance annuelle du chiffre d'affaires "
-                   "(Yahoo, dernier exercice) — à distinguer de la **tendance** du "
-                   "canal, qui est la pente du **cours** : les deux peuvent différer "
-                   "fortement pour une même valeur.")
+        st.caption("Classement selon la croissance annuelle du bénéfice par "
+                   "action (BPA) : médiane des ~3 derniers exercices (états "
+                   "financiers), sinon dernier exercice (Yahoo) — à distinguer "
+                   "de la **tendance** du canal, qui est la pente du **cours** : "
+                   "les deux peuvent différer fortement pour une même valeur.")
         col1, col2 = st.columns(2)
         s["growth"]["hyper_min"] = col1.slider("🚀 Hypercroissance à partir de (%/an)",
                                                5.0, 50.0, float(s["growth"]["hyper_min"]), 1.0)

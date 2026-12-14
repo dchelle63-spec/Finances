@@ -101,8 +101,9 @@ Quatre vues :
   cohérence décote, consensus…). Sauvegardés dans `data/settings.json`.
 
 Profils de croissance (croissance annuelle du CA, Yahoo) :
-🚀 Hypercroissance ≥ 20 %/an · 📈 Croissance ≥ 5 %/an · 🐢 Croissance
-faible en dessous (seuils modifiables dans Réglages).
+Profils établis sur la croissance du bénéfice par action (médiane ~3
+exercices) : 🚀 Hypercroissance ≥ 20 %/an · 📈 Croissance ≥ 5 %/an ·
+🐢 Croissance faible en dessous (seuils modifiables dans Réglages).
 
 Autres fonctionnalités :
 - **Cohérence décote** (`analysis/screener.py::earnings_growth_median`) :
