@@ -679,11 +679,11 @@ def metric_row(info: dict, summary: dict, df: pd.DataFrame) -> None:
     if dy is not None and avg_yield:
         diff = dy * 100 - avg_yield
         diff_color = "#2ecc71" if diff >= 0 else "#e74c3c"
-        st.markdown(
-            f"<span style='font-size:0.85rem'>Rendement vs moyenne 5 ans : "
-            f"<span style='color:{diff_color};font-weight:600'>"
-            f"{diff:+.1f} pts</span> ({dy * 100:.1f} % vs {avg_yield:.1f} %)"
-            f"</span>", unsafe_allow_html=True)
+        return (f"<span style='font-size:0.85rem'>Rendement vs moyenne 5 ans : "
+                f"<span style='color:{diff_color};font-weight:600'>"
+                f"{diff:+.1f} pts</span> ({dy * 100:.1f} % vs {avg_yield:.1f} %)"
+                f"</span>")
+    return None
 
 
 def extreme_discount_context(info: dict, df: pd.DataFrame, ticker: str) -> None:
@@ -914,13 +914,14 @@ def view_analysis(focus_ticker: str | None = None) -> None:
         profile = growth_class(info)
         badge = f" · {profile[1]}" if profile else ""
         st.subheader(f"{display_name(ticker)} ({ticker}){badge}")
-    metric_row(info, summary, df)
+    yield_note = metric_row(info, summary, df)
     price = info.get("currentPrice") or info.get("regularMarketPrice")
     if price is None and not df.empty:
         price = float(df["close"].iloc[-1])
     consensus = consensus_caption(info, price)
-    if consensus:
-        st.markdown(consensus, unsafe_allow_html=True)
+    summary_line = " · ".join(part for part in (yield_note, consensus) if part)
+    if summary_line:
+        st.markdown(summary_line, unsafe_allow_html=True)
     events = get_events(ticker) if st.session_state.get("show_events", True) else None
     st.plotly_chart(channel_figure(df, ticker, summary, events, height=560),
                     use_container_width=True, height=560, theme=None)
