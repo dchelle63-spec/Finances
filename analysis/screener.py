@@ -215,9 +215,13 @@ def earnings_growth_median(statements: dict | None) -> float | None:
     positif (une remontée de perte n'a pas de sens en pourcentage).
     """
     df = (statements or {}).get("income_statement")
-    if df is None or df.empty or "Diluted EPS" not in df.index:
+    if df is None or df.empty:
         return None
-    eps = pd.to_numeric(df.loc["Diluted EPS"], errors="coerce").dropna()
+    row = next((r for r in ("Diluted EPS", "Basic EPS", "Net Income")
+                if r in df.index), None)
+    if row is None:
+        return None
+    eps = pd.to_numeric(df.loc[row], errors="coerce").dropna()
     if len(eps) < 2:
         return None
     eps = eps.sort_index()

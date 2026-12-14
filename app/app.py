@@ -979,6 +979,10 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                                get_statements(ticker))
     if coherence:
         st.markdown(coherence)
+    else:
+        st.caption("⚖️ Cohérence décote : croissance des bénéfices "
+                   "indisponible pour cette valeur (états financiers Yahoo "
+                   "insuffisants).")
     footer = [channel_caption(summary, st.session_state.get("years_label", "10 ans"))]
     footer.append(f"Score qualité : {score}/{max_score}")
     footer.append("Données Yahoo Finance, à recouper avant toute décision.")
@@ -1071,7 +1075,7 @@ def view_gallery() -> None:
             n_active = 0
         else:
             tickers = list(lists[chosen])
-            f1, f2, f3 = st.columns(3)
+            f1, f2, f3, f4 = st.columns([3, 2, 3, 3])
             selected_zones = f1.multiselect("Zone", list(ZONE_LABELS),
                                             format_func=lambda k: ZONE_LABELS[k],
                                             key="gal_zones")
@@ -1081,13 +1085,13 @@ def view_gallery() -> None:
                                              list(GROWTH_LABELS),
                                              format_func=lambda k: GROWTH_LABELS[k],
                                              key="gal_growth")
-            coherent_only = st.checkbox(
-                "Décote cohérente uniquement (croissance EPS + rendement ≥ "
-                "tendance prix)",
+            coherent_only = f4.checkbox(
+                "Décote cohérente uniquement",
                 value=prev_coherent, key="gal_coherent",
-                help="Compare la croissance médiane des bénéfices (états "
-                     "financiers) au trend du canal ; peut être long au "
-                     "premier calcul.")
+                help="Ne garder que les valeurs dont la croissance EPS "
+                     "médiane + le rendement suivent la tendance prix du "
+                     "canal (écart ≥ −2 pts) ; peut être long au premier "
+                     "calcul.")
             n_active = (len(selected_zones) + len(selected_growth)
                         + (1 if min_trend > -50.0 else 0)
                         + (1 if coherent_only else 0))
@@ -1293,23 +1297,24 @@ def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
 
 def view_manage() -> None:
     lists = load_lists()
-    chosen = st.selectbox("Liste gérée", list(lists))
-    c_new, c_btn = st.columns([4, 1])
-    create_name = c_new.text_input("Créer une liste", label_visibility="collapsed",
-                                   placeholder="Nom de la nouvelle liste…")
-    if c_btn.button("➕ Créer", use_container_width=True) and create_name.strip() \
-            and create_name.strip() not in lists:
+    c1, c2, c3 = st.columns([3, 3, 1])
+    chosen = c1.selectbox("Liste gérée", list(lists))
+    create_name = c2.text_input("Créer une liste", label_visibility="collapsed",
+                                placeholder="Nom de la nouvelle liste…")
+    if c3.button("➕", use_container_width=True, help="Créer la liste") \
+            and create_name.strip() and create_name.strip() not in lists:
         lists[create_name.strip()] = []
         save_lists(lists)
         st.rerun()
-    c_ren, c_ok, c_del = st.columns([4, 1, 1])
-    new_name = c_ren.text_input("Renommer la liste", label_visibility="collapsed",
-                                placeholder=f"Nouveau nom pour « {chosen} »…")
-    if c_ok.button("✏️ Renommer", use_container_width=True) and new_name.strip():
+    c4, c5, c6 = st.columns([6, 1, 1])
+    new_name = c4.text_input("Renommer la liste", label_visibility="collapsed",
+                             placeholder=f"Nouveau nom pour « {chosen} »…")
+    if c5.button("✏️", use_container_width=True, help="Renommer la liste") \
+            and new_name.strip():
         lists[new_name.strip()] = lists.pop(chosen)
         save_lists(lists)
         st.rerun()
-    if c_del.button(f"🗑️ Supprimer", use_container_width=True):
+    if c6.button("🗑️", use_container_width=True, help="Supprimer la liste"):
         del lists[chosen]
         save_lists(lists)
         st.rerun()
