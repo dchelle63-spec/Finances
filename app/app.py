@@ -238,8 +238,9 @@ def style_table(df: pd.DataFrame):
         styler = _style_map(styler, "Consensus",
                             lambda v: (f"color: {cmap[fr_to_key[v]]};font-weight:600"
                                        if v in fr_to_key else "color: #555555"))
-    styler = styler.format(formatter={k: v for k, v in TABLE_FORMATTERS.items()
-                                      if k in df.columns})
+    styler = styler.format(formatter={k: _fmt_cell(v) for k, v in TABLE_FORMATTERS.items()
+                                     if k in df.columns},
+                           na_rep="—")
     return styler
 
 
@@ -266,6 +267,19 @@ TABLE_FORMATTERS = {
     "Croissance bénéf. %": "{:.1f} %", "Bêta": "{:.2f}", "Z-score": "{:+.2f}",
     "Tendance %/an": "{:.1f}", "Potentiel %": "{:.1f} %",
 }
+
+
+def _fmt_cell(spec: str):
+    """Formateur de cellule tolérant aux valeurs manquantes (None, NaN, NA)."""
+    def fmt(value):
+        if value is None or (isinstance(value, float) and pd.isna(value)) \
+                or value is pd.NA:
+            return "—"
+        try:
+            return spec.format(value)
+        except (TypeError, ValueError):
+            return str(value)
+    return fmt
 
 
 def _filter_match(value, query: str) -> bool:
