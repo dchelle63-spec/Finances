@@ -20,6 +20,14 @@ def regression_channel(df: pd.DataFrame, column: str = "close") -> pd.DataFrame:
     """
     out = df.copy()
     out.columns = [str(c).lower() for c in out.columns]
+    keep = np.isfinite(out[column].to_numpy(dtype=float)) \
+        & (out[column].to_numpy(dtype=float) > 0)
+    out = out.loc[keep].reset_index(drop=True)
+    if len(out) < 2:
+        return out.assign(**{k: np.nan for k in
+                             ("log_price", "trend", "band_1u", "band_1d",
+                              "band_2u", "band_2d", "zscore",
+                              "annual_trend_pct")})
     x = (out["date"] - out["date"].iloc[0]).dt.days.to_numpy(dtype=float)
     y = np.log(out[column].to_numpy(dtype=float))
 
