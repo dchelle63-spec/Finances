@@ -51,13 +51,6 @@ Chaque vignette de la galerie propose un lien « Ouvrir l'analyse dans un
 nouvel onglet » ; l'analyse directe d'une valeur est aussi adressable par URL :
 `?view=analyse&ticker=AI.PA`.
 
-- **Supports automatiques** (`analysis/supports.py`, contrôle dans la
-  barre latérale) : niveaux horizontaux (creux locaux regroupés à ±3 %
-  en log, retenus après ≥ 3 touches, 3 niveaux max), support oblique
-  (régression log-linéaire sur les seuls creux, « ligne des creux »),
-  et moyennes mobiles MM 200 j / MM 100 sem. La vue analyse indique le
-  support le plus proche (écart, touches, dernier test).
-
 ## Performance / cache
 
 Deux niveaux de cache :

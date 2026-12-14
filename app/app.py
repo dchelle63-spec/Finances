@@ -17,7 +17,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from analysis.regression import channel_summary, regression_channel  # noqa: E402
 from analysis.screener import quality_score  # noqa: E402
-from analysis import supports as supports_analysis  # noqa: E402
 from app.logos import fetch_logo_bytes  # noqa: E402
 from app.settings import load_settings, save_settings  # noqa: E402
 from config.universe import UNIVERSE  # noqa: E402
@@ -541,36 +540,8 @@ def pe_figure(df: pd.DataFrame, eps: pd.Series) -> tuple[go.Figure, float, float
     return fig, float(pe.iloc[-1]), median
 
 
-def _price_at(df: pd.DataFrame, d) -> float | None:
-    idx = df["date"].searchsorted(pd.Timestamp(d))
-    if idx == 0 or idx > len(df):
-        return None
-    return float(df["close"].iloc[idx - 1])
-
-
-def compute_supports(df: pd.DataFrame, mode: str | None) -> dict | None:
-    """Calcule les supports horizontaux selon le mode choisi dans la barre latérale."""
-    if not mode or mode == "Aucun" or df is None or df.empty:
-        return None
-    return {"horizontals": supports_analysis.horizontal_supports(df),
-            "oblique": None, "ma200": None, "ma500": None}
-
-
-def add_supports_traces(fig: go.Figure, df: pd.DataFrame, supports: dict | None,
-                        compact: bool) -> None:
-    if not supports:
-        return
-    for level in supports.get("horizontals") or []:
-        fig.add_trace(go.Scatter(
-            x=[df["date"].iloc[0], df["date"].iloc[-1]],
-            y=[level["price"], level["price"]], mode="lines",
-            name=f"Support {level['price']:.2f} € ({level['touches']} touches)",
-            line=dict(width=1, dash="dot", color="#5b6b7f"),
-            hoverinfo="name"))
-
 def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
-                   events: dict | None = None, height: int = 560,
-                   supports: dict | None = None) -> go.Figure:
+                   height: int = 560) -> go.Figure:
     name = display_name(ticker)
     zone = current_zone(summary["zscore"])
     label = ZONE_LABELS[zone]
@@ -624,31 +595,10 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
 
     fig.add_trace(go.Scatter(x=df["date"], y=df["trend"], name="Régression",
                              line=dict(width=1.2, dash="dash", color="#e94560")))
-    add_supports_traces(fig, df, supports, compact)
     fig.add_trace(go.Scatter(x=df["date"], y=df["close"], name="Cours",
                              line=dict(width=0.8, color="#1a1a2e"),
                              hovertemplate="%{x|%d/%m/%Y} : %{y:.2f} €<extra></extra>"))
 
-    if events:
-        lo, hi = df["date"].min(), df["date"].max()
-        marked = [(d, _price_at(df, d)) for d in events.get("earnings", [])
-                  if d is not None and lo <= pd.Timestamp(d) <= hi]
-        marked = [(d, v) for d, v in marked if v is not None]
-        if marked:
-            fig.add_trace(go.Scatter(x=[d for d, _ in marked], y=[v for _, v in marked],
-                                     name="Résultats", mode="markers",
-                                     marker=dict(symbol="diamond", size=9, color="#2563eb"),
-                                     hovertemplate="Résultats %{x|%d/%m/%Y}<extra></extra>"))
-        divs = [(d, a, _price_at(df, d)) for d, a in events.get("dividends", [])
-                if d is not None and lo <= pd.Timestamp(d) <= hi]
-        divs = [(d, a, v) for d, a, v in divs if v is not None]
-        if divs:
-            fig.add_trace(go.Scatter(x=[d for d, _, _ in divs], y=[v for _, _, v in divs],
-                                     name="Détachement dividende", mode="markers",
-                                     marker=dict(symbol="triangle-down", size=8, color="#8e44ad"),
-                                     customdata=[a for _, a, _ in divs],
-                                     hovertemplate="Dividende %{x|%d/%m/%Y} : "
-                                                   "%{customdata:.2f} €<extra></extra>"))
     trend_val = summary["annual_trend_pct"]
     trend_arrow = "↗" if (trend_val or 0) >= 0 else "↘"
     fig.update_layout(
@@ -936,55 +886,21 @@ def discount_entry(df: pd.DataFrame, extreme_sigma: float) -> tuple | None:
     return entry_date, drop
 
 
-def search_tickers(query: str) -> list[str]:
-    """Tickers filtrés par la recherche (ticker ou nom, insensible à la casse)."""
-    names = all_ticker_names()
-    if not query.strip():
-        return sorted(names)
-    q = query.strip().lower()
-    return [t for t in sorted(names)
-            if q in t.lower() or q in names[t].lower()]
-
-
 def view_analysis(focus_ticker: str | None = None) -> None:
     lists = load_lists()
     list_filter = st.sidebar.selectbox("Restreindre à une liste",
                                        ["Toutes les valeurs"] + list(lists))
-    query = st.sidebar.text_input("🔎 Rechercher une valeur", placeholder="ticker ou nom...")
-    matches = search_tickers(query)
+    tickers = sorted(all_ticker_names())
     if list_filter != "Toutes les valeurs":
         allowed = set(lists[list_filter])
-        matches = [t for t in matches if t in allowed]
-    if not matches:
-        st.sidebar.warning("Aucune valeur ne correspond à la recherche" +
-                           (f" dans « {list_filter} »."
-                            if list_filter != "Toutes les valeurs" else "."))
+        tickers = [t for t in tickers if t in allowed]
+    if not tickers:
+        st.sidebar.warning(f"Aucune valeur dans « {list_filter} ».")
         return
-    labels = [f"{t} — {display_name(t)}" for t in matches]
-    index = matches.index(focus_ticker) if focus_ticker in matches else 0
+    labels = [f"{t} — {display_name(t)}" for t in tickers]
+    index = tickers.index(focus_ticker) if focus_ticker in tickers else 0
     choice = st.sidebar.selectbox("Valeur analysée", labels, index=index)
     ticker = choice.split(" — ")[0]
-
-    list_names = list(lists)
-    active_list = st.sidebar.selectbox("Liste active", list_names)
-    st.sidebar.caption(f"{len(lists[active_list])} valeur(s) dans cette liste")
-
-    in_list = ticker in lists[active_list]
-    label = f"➖ Retirer de « {active_list} »" if in_list else f"➕ Ajouter à « {active_list} »"
-    if st.sidebar.button(label, use_container_width=True):
-        if in_list:
-            lists[active_list].remove(ticker)
-        else:
-            lists[active_list].append(ticker)
-        save_lists(lists)
-        st.rerun()
-
-    new_name = st.sidebar.text_input("Nouvelle liste", placeholder="ex: Valeurs défensives")
-    if st.sidebar.button("Créer la liste (avec la valeur affichée)", use_container_width=True):
-        if new_name.strip() and new_name.strip() not in lists:
-            lists[new_name.strip()] = [ticker]
-            save_lists(lists)
-            st.rerun()
 
     with st.spinner(f"Chargement de {display_name(ticker)}..."):
         df = get_channel(ticker, st.session_state.get("years"))
@@ -1011,30 +927,9 @@ def view_analysis(focus_ticker: str | None = None) -> None:
     summary_line = " · ".join(part for part in (yield_note, consensus) if part)
     if summary_line:
         st.markdown(summary_line, unsafe_allow_html=True)
-    events = get_events(ticker) if st.session_state.get("show_events", True) else None
-    supports_data = compute_supports(df, st.session_state.get("supports_mode"))
-    st.plotly_chart(channel_figure(df, ticker, summary, events, height=560,
-                                   supports=supports_data),
+    st.plotly_chart(channel_figure(df, ticker, summary, height=560),
                     use_container_width=True, height=560, theme=None)
-    if supports_data and supports_data["horizontals"]:
-        price_now = info.get("currentPrice") or info.get("regularMarketPrice")
-        if price_now is None and not df.empty:
-            price_now = float(df["close"].iloc[-1])
-        below = [lvl for lvl in supports_data["horizontals"]
-                 if lvl["price"] < price_now]
-        if below:
-            nearest = max(below, key=lambda lvl: lvl["price"])
-            st.caption(f"📐 Support le plus proche : {nearest['price']:.2f} € "
-                       f"(cours à +{(price_now / nearest['price'] - 1) * 100:.1f} % "
-                       f"au-dessus, {nearest['touches']} touches, "
-                       f"dernier test le {pd.Timestamp(nearest['last']):%d/%m/%Y}).")
-    upcoming = []
-    if events and events.get("next_earnings"):
-        upcoming.append(f"Prochains résultats : {events['next_earnings'].strftime('%d/%m/%Y')}")
-    if events and events.get("ex_dividend"):
-        upcoming.append(f"Prochain détachement : {events['ex_dividend'].strftime('%d/%m/%Y')}")
     footer = [channel_caption(summary, st.session_state.get("years_label", "10 ans"))]
-    footer.extend(upcoming)
     footer.append(f"Score qualité : {score}/{max_score}")
     footer.append("Données Yahoo Finance, à recouper avant toute décision.")
     st.caption(" · ".join(footer), unsafe_allow_html=True)
@@ -1270,11 +1165,8 @@ def view_gallery() -> None:
                         st.warning(f"{display_name(ticker)} ({ticker}) : données indisponibles")
                         continue
                     summary = channel_summary(df)
-                    events = get_events(ticker) if st.session_state.get("show_events", True) else None
-                    st.plotly_chart(channel_figure(df, ticker, summary, events,
-                                                   height=chart_height,
-                                                   supports=compute_supports(
-                                                       df, st.session_state.get("supports_mode"))),
+                    st.plotly_chart(channel_figure(df, ticker, summary,
+                                                   height=chart_height),
                                     use_container_width=True, height=chart_height, theme=None)
                     st.caption(channel_caption(summary, st.session_state.get("years_label", "10 ans"),
                                                compact=True),
@@ -1508,18 +1400,12 @@ def view_settings() -> None:
 def main() -> None:
     st.sidebar.title("Screener PEA / PEA-PME")
     st.sidebar.caption(f"{len(all_ticker_names())} valeurs suivies")
-    st.session_state["show_events"] = st.sidebar.checkbox(
-        "Marquer les annonces (résultats, dividendes)", value=True)
-    st.session_state["years"] = None
-    st.session_state["years_label"] = "Max"
-    st.session_state["supports_mode"] = st.sidebar.selectbox(
-        "Supports", ["Niveaux horizontaux", "Aucun"])
     if st.sidebar.button("🔄 Actualiser les données", use_container_width=True):
         st.cache_data.clear()
         diskcache.clear()
         st.rerun()
-    st.sidebar.caption("Actualise prix, fondamentaux, événements et news "
-                       "(cache disque vidé).")
+    st.session_state["years"] = None
+    st.session_state["years_label"] = "Max"
 
     query = st.query_params
     focus = query.get("ticker")
