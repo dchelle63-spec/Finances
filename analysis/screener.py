@@ -206,3 +206,21 @@ def _debt_ratio(debt, equity):
     if not debt or not equity:
         return None
     return round(debt / equity * 100, 1)
+
+
+def earnings_growth_median(statements: dict | None) -> float | None:
+    """Croissance annuelle médiane du bénéfice par action (≤ 3 transitions).
+
+    Transitions retenues uniquement lorsque l'EPS de départ est strictement
+    positif (une remontée de perte n'a pas de sens en pourcentage).
+    """
+    df = (statements or {}).get("income_statement")
+    if df is None or df.empty or "Diluted EPS" not in df.index:
+        return None
+    eps = pd.to_numeric(df.loc["Diluted EPS"], errors="coerce").dropna()
+    if len(eps) < 2:
+        return None
+    eps = eps.sort_index()
+    growths = [cur / prev - 1 for prev, cur in zip(eps, eps[1:])
+               if prev > 0 and pd.notna(cur)]
+    return float(pd.Series(growths).median()) if growths else None

@@ -78,16 +78,18 @@ streamlit run app/app.py
 ```
 
 Quatre vues :
-- **Analyse d'une valeur** : recherche (ticker ou nom), liste déroulante,
-  graphique interactif du canal (zoom, survol) avec le nom de la société
-  en titre, indicateur de profil de croissance, indicateurs clés (bêta,
-  P/E, rendement, dette, marges, ROE, z-score), gestion des listes
-  personnalisées dans la barre latérale.
+- **Analyse d'une valeur** : recherche (ticker ou nom, tapée directement
+  dans la liste déroulante), graphique interactif du canal (zoom, survol)
+  avec le nom de la société en titre, ligne « ⚖️ Cohérence décote »
+  (croissance EPS médiane + rendement vs tendance prix), indicateur de
+  profil de croissance, indicateurs clés (bêta, P/E, rendement, dette,
+  marges, ROE, z-score).
 - **Galerie des listes** : tous les graphiques de la liste choisie côte
   à côte (listes stockées dans `data/lists.json`), filtres par zone,
-  tendance minimale et profil de croissance, et **listes automatiques**
-  par zone (Décote extrême, Décote, Surcote, Surcote extrême) calculées
-  sur toutes les valeurs suivies.
+  tendance minimale, profil de croissance et « décote cohérente »
+  (croissance EPS + rendement ≥ tendance prix), et **listes
+  automatiques** par zone (Décote extrême, Décote, Surcote, Surcote
+  extrême) calculées sur toutes les valeurs suivies.
 - **Gestion des listes** : création, renommage, suppression de listes,
   édition des membres, et tableau des fondamentaux (cours, P/E,
   rendement, dette/FP, marges, ROE, croissances CA et bénéfices, bêta,
@@ -101,6 +103,13 @@ Profils de croissance (croissance annuelle du CA, Yahoo) :
 faible en dessous (seuils modifiables dans Réglages).
 
 Autres fonctionnalités :
+- **Cohérence décote** (`analysis/screener.py::earnings_growth_median`) :
+  compare la tendance prix long terme (pente du canal) à la croissance
+  annuelle médiane du bénéfice par action (≤ 3 transitions, états
+  financiers Yahoo) augmentée du rendement du dividende. Écart ≥ −2 pts :
+  décote vraisemblablement excessive si décote (vert) ; −2 à −10 pts :
+  croissance modérément inférieure (orange) ; < −10 pts : décote
+  suspecte, risque de casse de régime (rouge).
 - **Consensus analystes** : recommandation (colorée : vert = achat,
   rouge = vente, jaune = conserver — couleurs configurables), objectif
   moyen (avec potentiel vs cours) et nombre d'analystes (Yahoo) en vue

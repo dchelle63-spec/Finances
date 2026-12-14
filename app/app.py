@@ -16,7 +16,7 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from analysis.regression import channel_summary, regression_channel  # noqa: E402
-from analysis.screener import quality_score  # noqa: E402
+from analysis.screener import earnings_growth_median, quality_score  # noqa: E402
 from app.logos import fetch_logo_bytes  # noqa: E402
 from app.settings import load_settings, save_settings  # noqa: E402
 from config.universe import UNIVERSE  # noqa: E402
@@ -624,6 +624,52 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
     return fig
 
 
+def coherence_gap(trend_pct: float | None, info: dict,
+                  statements: dict) -> float | None:
+    """Écart (croissance EPS + rendement) − tendance prix, en points."""
+    eps = earnings_growth_median(statements)
+    if trend_pct is None or eps is None:
+        return None
+    div_yield = info.get("dividendYield")
+    if div_yield is not None and div_yield > 1:
+        div_yield = div_yield / 100.0
+    return eps + (div_yield or 0.0) - trend_pct / 100.0
+
+
+def coherence_filter(trend_pct: float | None, info: dict,
+                     statements: dict) -> bool:
+    """Vrai lorsque la croissance suit la tendance prix (écart ≥ −2 pts)."""
+    gap = coherence_gap(trend_pct, info, statements)
+    return gap is not None and gap >= -0.02
+
+
+def coherence_note(trend_pct: float | None, info: dict, statements: dict) -> str | None:
+    """Compare la tendance prix long terme à la croissance EPS + rendement."""
+    gap = coherence_gap(trend_pct, info, statements)
+    if gap is None:
+        return None
+    eps = earnings_growth_median(statements)
+    div_yield = info.get("dividendYield")
+    if div_yield is not None and div_yield > 1:
+        div_yield = div_yield / 100.0
+    if gap >= -0.02:
+        label, color = ("décote vraisemblablement excessive si décote",
+                        "green")
+    elif gap >= -0.10:
+        label, color = ("croissance modérément inférieure à la tendance",
+                        "orange")
+    else:
+        label, color = ("décote suspecte : croissance nettement inférieure "
+                        "à la tendance", "red")
+    arrow = "↗" if trend_pct >= 0 else "↘"
+    parts = [f"tendance prix {arrow} {trend_pct:+.1f} %/an",
+             f"EPS {eps * 100:+.1f} %/an (médiane)"]
+    if div_yield:
+        parts.append(f"rendement {div_yield * 100:.1f} %")
+    return (f"⚖️ Cohérence décote — " + " · ".join(parts)
+            + f" → :{color}[{label}]")
+
+
 def channel_caption(summary: dict, years_label: str, compact: bool = False) -> str:
     zone = current_zone(summary["zscore"])
     color = zone_color(zone)
@@ -929,6 +975,10 @@ def view_analysis(focus_ticker: str | None = None) -> None:
         st.markdown(summary_line, unsafe_allow_html=True)
     st.plotly_chart(channel_figure(df, ticker, summary, height=560),
                     use_container_width=True, height=560, theme=None)
+    coherence = coherence_note(summary["annual_trend_pct"], info,
+                               get_statements(ticker))
+    if coherence:
+        st.markdown(coherence)
     footer = [channel_caption(summary, st.session_state.get("years_label", "10 ans"))]
     footer.append(f"Score qualité : {score}/{max_score}")
     footer.append("Données Yahoo Finance, à recouper avant toute décision.")
@@ -1001,8 +1051,10 @@ def view_gallery() -> None:
     prev_zones = st.session_state.get("gal_zones") or []
     prev_growth = st.session_state.get("gal_growth") or []
     prev_trend = st.session_state.get("gal_trend", -50.0)
+    prev_coherent = st.session_state.get("gal_coherent", False)
     n_active = (len(prev_zones) + len(prev_growth)
-                + (1 if prev_trend > -50.0 else 0))
+                + (1 if prev_trend > -50.0 else 0)
+                + (1 if prev_coherent else 0))
     expander_label = "🧩 Liste affichée & filtres (zone, tendance, croissance)"
     if n_active:
         expander_label += f" — {n_active} actif(s)"
@@ -1029,8 +1081,16 @@ def view_gallery() -> None:
                                              list(GROWTH_LABELS),
                                              format_func=lambda k: GROWTH_LABELS[k],
                                              key="gal_growth")
+            coherent_only = st.checkbox(
+                "Décote cohérente uniquement (croissance EPS + rendement ≥ "
+                "tendance prix)",
+                value=prev_coherent, key="gal_coherent",
+                help="Compare la croissance médiane des bénéfices (états "
+                     "financiers) au trend du canal ; peut être long au "
+                     "premier calcul.")
             n_active = (len(selected_zones) + len(selected_growth)
-                        + (1 if min_trend > -50.0 else 0))
+                        + (1 if min_trend > -50.0 else 0)
+                        + (1 if coherent_only else 0))
             if n_active:
                 def visible(t: str) -> bool:
                     e = zm.get(t)
@@ -1044,6 +1104,9 @@ def view_gallery() -> None:
                         g = growth_class(get_info(t))
                         if g is None or g[0] not in selected_growth:
                             return False
+                    if coherent_only and not coherence_filter(
+                            e["trend"], get_info(t), get_statements(t)):
+                        return False
                     return True
                 tickers = [t for t in tickers if visible(t)]
 
