@@ -151,9 +151,10 @@ Autres fonctionnalités :
   choix dans le selectbox « ⭐ Favori » applique le favori immédiatement,
   un champ + bouton permet de sauver les filtres courants (y compris
   tous les filtres de colonnes), un bouton « ↺ Tout effacer »
-  réinitialise. Les favoris sont compactés à droite du bandeau « 🔎
-  Filtres » (sur la même ligne que la liste affichée) et enregistrent
-  filtres principaux + colonnes. Au-dessus des graphiques, une ligne
+  réinitialise. L'en-tête tient sur une ligne : liste affichée, ⭐ Favori
+  (application immédiate, 🗑️ suppression, champ + 💾 sauvegarde y
+  compris les colonnes) ; l'expander « 🔎 Filtres » s'ouvre dessous,
+  pleine largeur. Au-dessus des graphiques, une ligne
   décrit les filtres actifs (ex. « Zone : décote forte · P/E < 15 »).
   Les listes peuvent être marquées **⭐ favorites** (gestion des listes
   et galerie).
@@ -177,8 +178,9 @@ Autres fonctionnalités :
   « contient » ; numériques : `>`, `>=`, `<`, `<=`, `=`, ex. « >15 »).
   Un résumé des filtres actifs s'affiche au-dessus de l'affichage.
   Le choix Graphiques / Tableau compact est mémorisé et indépendant des
-  filtres. La désignation de la valeur dans les tableaux est un lien
-  cliquable vers l'analyse (plus de colonne « Fiche »). Dans la gestion
+  filtres. Les tableaux affichent le nom de la valeur suivi d'une
+  icône « ↗ » (LinkColumn) qui ouvre l'analyse dans un nouvel onglet.
+  Dans la gestion
   des listes, un bouton « ✖ » à droite de la désignation retire la
   valeur de la liste. Les pourcentages (rendement, marges,
   ROE, payout) sont affichés avec une décimale et le signe %.
