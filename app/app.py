@@ -1371,7 +1371,8 @@ def view_gallery() -> None:
     with cdisp:
         lc, wc = st.columns([0.55, 2.2])
         with lc:
-            st.markdown("<div style='padding-top:0.55rem'>Affichage</div>")
+            st.markdown("<div style='padding-top:0.55rem'>Affichage</div>",
+                        unsafe_allow_html=True)
         with wc:
             display_mode = st.radio("Affichage",
                                     ["Graphiques", "Tableau compact"],
@@ -1382,7 +1383,8 @@ def view_gallery() -> None:
             glc, gwc = st.columns([1.55, 1])
             with glc:
                 st.markdown(
-                    "<div style='padding-top:0.55rem'>Vignettes par ligne</div>")
+                    "<div style='padding-top:0.55rem'>Vignettes par ligne</div>",
+                    unsafe_allow_html=True)
             with gwc:
                 cols_choice = st.selectbox(
                     "Vignettes par ligne", [1, 2, 3, 4, 5, 6],
@@ -1402,13 +1404,15 @@ def view_gallery() -> None:
                         if pages > 1 else 1)
             if pages > 1:
                 with plc:
-                    st.markdown("<div style='padding-top:0.55rem'>Page</div>")
+                    st.markdown("<div style='padding-top:0.55rem'>Page</div>",
+                                unsafe_allow_html=True)
     else:
         cols_per_row = saved_cols
         page = 1
         with cpage:
             st.markdown(
-                f"<div style='padding-top:0.55rem'>{len(tickers)} valeurs</div>")
+                f"<div style='padding-top:0.55rem'>{len(tickers)} valeurs</div>",
+                unsafe_allow_html=True)
     # Hauteur proportionnelle à la largeur estimée de colonne (~1500 px
     # de contenu pleine largeur), ratio ~0.55, plafonnée et plancher.
     chart_height = min(560, max(140, int(1500 / cols_per_row * 0.55)))
