@@ -1055,67 +1055,63 @@ def view_gallery() -> None:
     with st.spinner("Calcul des zones de toutes les valeurs suivies..."):
         zm = zone_map(years)
 
-    prev_zones = st.session_state.get("gal_zones") or []
-    prev_growth = st.session_state.get("gal_growth") or []
-    prev_trend = st.session_state.get("gal_trend", -50.0)
-    prev_coherent = st.session_state.get("gal_coherent", False)
-    n_active = (len(prev_zones) + len(prev_growth)
-                + (1 if prev_trend > -50.0 else 0)
-                + (1 if prev_coherent else 0))
-    expander_label = "🧩 Liste affichée & filtres (zone, tendance, croissance)"
-    if n_active:
-        expander_label += f" — {n_active} actif(s)"
-
-    with st.expander(expander_label):
+    f0, f1, f2, f3, f4, f5 = st.columns([2.2, 2, 1.3, 2, 1.1, 1.6])
+    with f0:
         chosen = st.selectbox("Liste affichée", options, index=default_idx)
-        if chosen in AUTO_ZONES:
-            st.caption("Liste automatique (recalculée à chaque session, non modifiable) : "
-                       "les valeurs de TOUTES les listes suivies dans la zone choisie.")
-            zones = AUTO_ZONES[chosen]
-            tickers = [t for t in sorted(all_ticker_names())
-                       if zm.get(t, {}).get("zone") in zones]
-            tickers.sort(key=lambda t: zm[t]["zscore"])
-            n_active = 0
-        else:
-            tickers = list(lists[chosen])
-            f1, f2, f3, f4 = st.columns([3, 2, 3, 3])
-            selected_zones = f1.multiselect("Zone", list(ZONE_LABELS),
-                                            format_func=lambda k: ZONE_LABELS[k],
-                                            key="gal_zones")
-            min_trend = f2.number_input("Tendance min. (%/an)", -50.0, 50.0,
-                                        float(prev_trend), 1.0, key="gal_trend")
-            selected_growth = f3.multiselect("Profil de croissance",
-                                             list(GROWTH_LABELS),
-                                             format_func=lambda k: GROWTH_LABELS[k],
-                                             key="gal_growth")
-            coherent_only = f4.checkbox(
-                "Décote cohérente uniquement",
-                value=prev_coherent, key="gal_coherent",
-                help="Ne garder que les valeurs dont la croissance EPS "
-                     "médiane + le rendement suivent la tendance prix du "
-                     "canal (écart ≥ −2 pts) ; peut être long au premier "
-                     "calcul.")
-            n_active = (len(selected_zones) + len(selected_growth)
-                        + (1 if min_trend > -50.0 else 0)
-                        + (1 if coherent_only else 0))
-            if n_active:
-                def visible(t: str) -> bool:
-                    e = zm.get(t)
-                    if not e:
-                        return False
-                    if selected_zones and e["zone"] not in selected_zones:
-                        return False
-                    if e["trend"] < min_trend:
-                        return False
-                    if selected_growth:
-                        g = growth_class(get_info(t), get_statements(t))
-                        if g is None or g[0] not in selected_growth:
-                            return False
-                    if coherent_only and not coherence_filter(
-                            e["trend"], get_info(t), get_statements(t)):
-                        return False
-                    return True
-                tickers = [t for t in tickers if visible(t)]
+    if chosen in AUTO_ZONES:
+        st.caption("Liste automatique (recalculée à chaque session, non "
+                   "modifiable) : les valeurs de TOUTES les listes suivies "
+                   "dans la zone choisie.")
+        zones = AUTO_ZONES[chosen]
+        tickers = [t for t in sorted(all_ticker_names())
+                   if zm.get(t, {}).get("zone") in zones]
+        tickers.sort(key=lambda t: zm[t]["zscore"])
+    else:
+        tickers = list(lists[chosen])
+    selected_zones = f1.multiselect("Zone", list(ZONE_LABELS),
+                                    format_func=lambda k: ZONE_LABELS[k],
+                                    key="gal_zones")
+    min_trend = f2.number_input("Tendance min. (%/an)", -50.0, 50.0,
+                                float(st.session_state.get("gal_trend", -50.0)),
+                                1.0, key="gal_trend")
+    selected_growth = f3.multiselect("Profil de croissance",
+                                     list(GROWTH_LABELS),
+                                     format_func=lambda k: GROWTH_LABELS[k],
+                                     key="gal_growth")
+    min_score = f4.selectbox(
+        "Note min.", list(range(0, 10)),
+        format_func=lambda v: "—" if v == 0 else f"≥ {v} ★", key="gal_score")
+    coherent_only = f5.checkbox(
+        "Décote cohérente", key="gal_coherent",
+        help="Ne garder que les valeurs dont la croissance EPS médiane + "
+             "le rendement suivent la tendance prix du canal "
+             "(écart ≥ −2 pts) ; peut être long au premier calcul.")
+    n_active = (len(selected_zones) + len(selected_growth)
+                + (1 if min_trend > -50.0 else 0)
+                + (1 if min_score else 0) + (1 if coherent_only else 0))
+    if n_active:
+        def visible(t: str) -> bool:
+            e = zm.get(t)
+            if not e:
+                return False
+            if selected_zones and e["zone"] not in selected_zones:
+                return False
+            if e["trend"] < min_trend:
+                return False
+            info = get_info(t)
+            if min_score:
+                sc, _, _ = get_score(t, info, e.get("zscore"))
+                if sc < min_score:
+                    return False
+            if selected_growth:
+                g = growth_class(info, get_statements(t))
+                if g is None or g[0] not in selected_growth:
+                    return False
+            if coherent_only and not coherence_filter(
+                    e["trend"], info, get_statements(t)):
+                return False
+            return True
+        tickers = [t for t in tickers if visible(t)]
 
     counts: dict[str, int] = {}
     for t in tickers:
@@ -1159,15 +1155,16 @@ def view_gallery() -> None:
 
     settings = load_settings()
     gallery = settings.setdefault("gallery", {})
-    page_size = 12 if int(gallery.get("cols_per_row", 2)) >= 2 else 8
-    many = len(tickers) > 12
+    saved_cols = int(gallery.get("cols_per_row", 2))
+    page_size = 8 if saved_cols == 1 else 12 if saved_cols <= 4 else 24
+    many = len(tickers) > page_size
     pages = ((len(tickers) + page_size - 1) // page_size) if many else 1
 
     c1, c2, c3 = st.columns(3)
     with c1:
         cols_choice = st.selectbox(
-            "Vignettes par ligne", [1, 2, 3, 4],
-            index=[1, 2, 3, 4].index(int(gallery.get("cols_per_row", 2))),
+            "Vignettes par ligne", [1, 2, 3, 4, 5, 6],
+            index=[1, 2, 3, 4, 5, 6].index(int(gallery.get("cols_per_row", 2))),
             format_func=lambda n: f"{n} par ligne")
     with c2:
         display_mode = (st.radio("Affichage", ["Graphiques", "Tableau compact"],
@@ -1180,9 +1177,9 @@ def view_gallery() -> None:
     if cols_per_row != gallery.get("cols_per_row"):
         gallery["cols_per_row"] = cols_per_row
         save_settings(settings)
-    # Hauteur proportionnelle à la largeur estimée de colonne (~1050 px
-    # de contenu), ratio ~0.55, avec un plancher pour rester lisible.
-    chart_height = max(170, int(1050 / cols_per_row * 0.55))
+    # Hauteur proportionnelle à la largeur estimée de colonne (~1500 px
+    # de contenu pleine largeur), ratio ~0.55, plafonnée et plancher.
+    chart_height = min(560, max(140, int(1500 / cols_per_row * 0.55)))
 
     if display_mode == "Tableau compact":
         show_table(tickers, zm, key_prefix="galerie")
@@ -1615,8 +1612,7 @@ def inject_css() -> None:
     st.markdown(
         "<style>"
         "[data-testid='stHeader'] {display: none;}"
-        ".block-container {padding-top: 0.7rem; padding-bottom: 1.2rem;"
-        " max-width: 1150px;}"
+        ".block-container {padding-top: 0.7rem; padding-bottom: 1.2rem;}"
         "[data-testid='stVerticalBlock'] {gap: 0.45rem;}"
         "[data-testid='stExpander'] {margin-top: 0.1rem; margin-bottom: 0.1rem;}"
         "[data-testid='stDataFrame'] {margin-top: 0.1rem;}"

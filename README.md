@@ -86,10 +86,10 @@ Quatre vues :
   marges, ROE, z-score).
 - **Galerie des listes** : tous les graphiques de la liste choisie côte
   à côte (listes stockées dans `data/lists.json`), filtres par zone,
-  tendance minimale, profil de croissance et « décote cohérente »
-  (croissance EPS + rendement ≥ tendance prix), et **listes
-  automatiques** par zone (Décote extrême, Décote, Surcote, Surcote
-  extrême) calculées sur toutes les valeurs suivies.
+  tendance minimale, note minimale, profil de croissance et « décote
+  cohérente » (croissance EPS + rendement ≥ tendance prix), et
+  **listes automatiques** par zone (Décote extrême, Décote, Surcote,
+  Surcote extrême) calculées sur toutes les valeurs suivies.
 - **Gestion des listes** : création, renommage, suppression de listes,
   édition des membres, et tableau des fondamentaux (cours, P/E,
   rendement, dette/FP, marges, ROE, croissances CA et bénéfices, bêta,
