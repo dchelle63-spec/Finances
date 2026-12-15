@@ -16,7 +16,8 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from analysis.regression import channel_summary, regression_channel  # noqa: E402
-from analysis.screener import earnings_growth_median, quality_score  # noqa: E402
+from analysis.screener import (dividend_yield_fraction,  # noqa: E402
+                               earnings_growth_median, quality_score)
 from app.logos import fetch_logo_bytes  # noqa: E402
 from app.settings import load_settings, save_settings  # noqa: E402
 from config.universe import UNIVERSE  # noqa: E402
@@ -237,9 +238,19 @@ def rule_color(value, rule_key: str, higher_better: bool = True) -> str:
     return colors["mid"]
 
 
+def target_price(info: dict) -> float | None:
+    """Objectif de cours : moyenne Yahoo, sinon milieu de la fourchette."""
+    if info.get("targetMeanPrice"):
+        return info["targetMeanPrice"]
+    low, high = info.get("targetLowPrice"), info.get("targetHighPrice")
+    if low is not None and high is not None:
+        return (low + high) / 2
+    return info.get("targetMidPrice") or None
+
+
 def consensus_caption(info: dict, price: float | None) -> str | None:
     rec = info.get("recommendationKey")
-    target = info.get("targetMeanPrice")
+    target = target_price(info)
     n_analysts = info.get("numberOfAnalystOpinions")
     if not rec and not target:
         return None
@@ -329,6 +340,9 @@ def _fmt_cell(spec: str):
     return fmt
 
 
+CATEGORICAL_COLS = {"Zone", "Profil", "Consensus"}
+
+
 def _filter_match(value, query: str) -> bool:
     if value is None or (isinstance(value, float) and pd.isna(value)):
         return False
@@ -354,6 +368,13 @@ def apply_column_filters(df: pd.DataFrame, key_prefix: str) -> pd.DataFrame:
     cols = st.columns(len(df.columns))
     masks = []
     for col_name, col in zip(df.columns, cols):
+        if col_name in CATEGORICAL_COLS:
+            choices = ["(tous)"] + sorted({str(v) for v in df[col_name].dropna()})
+            pick = col.selectbox("", choices, key=f"{key_prefix}_{col_name}",
+                                 label_visibility="collapsed")
+            if pick != "(tous)":
+                masks.append(df[col_name].astype(str) == pick)
+            continue
         query = col.text_input("", placeholder=col_name,
                                key=f"{key_prefix}_{col_name}",
                                label_visibility="collapsed").strip()
@@ -381,6 +402,8 @@ def show_table(tickers: list[str], zm: dict, key_prefix: str = "table") -> None:
                "Cliquez sur un en-tête pour trier.")
     df = apply_column_filters(df, key_prefix)
     st.dataframe(style_table(df), hide_index=True,
+                 column_config={"Fiche": st.column_config.LinkColumn(
+                     "Fiche", help="Ouvrir l'analyse dans un nouvel onglet")},
                  use_container_width=True, height=min(800, 40 * len(df) + 60))
 
 
@@ -633,9 +656,7 @@ def coherence_gap(trend_pct: float | None, info: dict,
     eps = earnings_growth_median(statements)
     if trend_pct is None or eps is None:
         return None
-    div_yield = info.get("dividendYield")
-    if div_yield is not None and div_yield > 1:
-        div_yield = div_yield / 100.0
+    div_yield = dividend_yield_fraction(info)
     return eps + (div_yield or 0.0) - trend_pct / 100.0
 
 
@@ -652,9 +673,7 @@ def coherence_note(trend_pct: float | None, info: dict, statements: dict) -> str
     if gap is None:
         return None
     eps = earnings_growth_median(statements)
-    div_yield = info.get("dividendYield")
-    if div_yield is not None and div_yield > 1:
-        div_yield = div_yield / 100.0
+    div_yield = dividend_yield_fraction(info)
     if gap >= -0.02:
         label, color = ("décote vraisemblablement excessive si décote",
                         "green")
@@ -735,9 +754,7 @@ def metric_row(info: dict, summary: dict, df: pd.DataFrame,
                    rule_color(info.get("beta"), "beta", higher_better=False))
     colored_metric(cols[3], "P/E",
                    fmt(info.get("trailingPE"), digits=1), zcolor)
-    dy = info.get("dividendYield")
-    if dy is not None and dy > 1:
-        dy = dy / 100.0
+    dy = dividend_yield_fraction(info)
     colored_metric(cols[4], "Rendement",
                    fmt(dy, pct=True) if dy else "—",
                    rule_color(dy * 100 if dy else None, "rendement"))
@@ -750,9 +767,7 @@ def metric_row(info: dict, summary: dict, df: pd.DataFrame,
     colored_metric(cols[7], "ROE", fmt(roe, pct=True),
                    rule_color(roe * 100 if roe is not None else None, "roe"))
     colored_metric(cols[8], "Z-score canal", f"{summary['zscore']:+.2f}", zcolor)
-    avg_yield = info.get("fiveYearAvgDividendYield")
-    if avg_yield is not None and avg_yield < 1:
-        avg_yield *= 100
+    avg_yield = dividend_yield_fraction(info)
     if dy is not None and avg_yield:
         diff = dy * 100 - avg_yield
         diff_color = "#2ecc71" if diff >= 0 else "#e74c3c"
@@ -1055,7 +1070,8 @@ def view_gallery() -> None:
     with st.spinner("Calcul des zones de toutes les valeurs suivies..."):
         zm = zone_map(years)
 
-    f0, f1, f2, f3, f4, f5 = st.columns([2.2, 2, 1.3, 2, 1.1, 1.6])
+    f0, f1, f2, f3, f4, f5, f6 = st.columns(
+        [2.2, 2, 1.3, 2, 1.1, 1.6, 1.2])
     with f0:
         chosen = st.selectbox("Liste affichée", options, index=default_idx)
     if chosen in AUTO_ZONES:
@@ -1086,6 +1102,32 @@ def view_gallery() -> None:
         help="Ne garder que les valeurs dont la croissance EPS médiane + "
              "le rendement suivent la tendance prix du canal "
              "(écart ≥ −2 pts) ; peut être long au premier calcul.")
+    with f6.popover("⭐ Favoris"):
+        presets = load_settings().get("filter_presets", {}).get("galerie", {})
+        preset_name = st.text_input("Nom du favori", key="gal_preset_name")
+        csave, cdel = st.columns(2)
+        if csave.button("💾 Sauver", use_container_width=True) \
+                and preset_name.strip():
+            settings = load_settings()
+            settings.setdefault("filter_presets", {}).setdefault(
+                "galerie", {})[preset_name.strip()] = {
+                "gal_zones": selected_zones, "gal_trend": min_trend,
+                "gal_growth": selected_growth, "gal_score": min_score,
+                "gal_coherent": coherent_only}
+            save_settings(settings)
+            st.rerun()
+        if presets:
+            pick = st.selectbox("Charger", ["—"] + list(presets),
+                                key="gal_preset_pick")
+            if pick != "—" and st.button("✅ Appliquer", use_container_width=True):
+                for key, value in presets[pick].items():
+                    st.session_state[key] = value
+                st.rerun()
+            if pick != "—" and cdel.button("🗑️ Effacer", use_container_width=True):
+                settings = load_settings()
+                del settings["filter_presets"]["galerie"][pick]
+                save_settings(settings)
+                st.rerun()
     n_active = (len(selected_zones) + len(selected_growth)
                 + (1 if min_trend > -50.0 else 0)
                 + (1 if min_score else 0) + (1 if coherent_only else 0))
@@ -1253,15 +1295,11 @@ def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
         price = info.get("currentPrice") or info.get("regularMarketPrice")
         rev = info.get("revenueGrowth")
         earn = info.get("earningsGrowth")
-        div_yield = info.get("dividendYield")
-        if div_yield is not None and div_yield > 1:
-            div_yield = div_yield / 100.0
+        div_yield = dividend_yield_fraction(info)
         payout = info.get("payoutRatio")
         score, max_score, failed = get_score(t, info, e.get("zscore"))
-        avg_yield = info.get("fiveYearAvgDividendYield")
-        if avg_yield is not None and avg_yield < 1:
-            avg_yield *= 100
-        yield_diff = (round(div_yield * 100 - avg_yield, 1)
+        avg_yield = dividend_yield_fraction(info)
+        yield_diff = (round(div_yield * 100 - avg_yield * 100, 1)
                       if div_yield is not None and avg_yield else None)
 
         def r(key, digits=1, scale=1.0):
@@ -1270,6 +1308,7 @@ def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
 
         rows.append({
             "Valeur": f"{display_name(t)} ({t})",
+            "Fiche": f"?fiche={t}",
             "Profil": profile[1] if profile else "—",
             "Score": f"{score}/{max_score}",
             "Cours (€)": round(price, 2) if price else None,
@@ -1289,7 +1328,7 @@ def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
             "Consensus": REC_FR.get(info.get("recommendationKey"),
                                     info.get("recommendationKey") or "—"),
             "Potentiel %": (round((target / price - 1) * 100, 1)
-                            if (target := info.get("targetMeanPrice")) and price
+                            if (target := target_price(info)) and price
                             else None),
             "Critères manqués": ", ".join(failed) or "—",
         })
@@ -1617,6 +1656,11 @@ def inject_css() -> None:
         "[data-testid='stExpander'] {margin-top: 0.1rem; margin-bottom: 0.1rem;}"
         "[data-testid='stDataFrame'] {margin-top: 0.1rem;}"
         "[data-testid='stTabs'] [data-baseweb='tab'] {padding: 4px 10px;}"
+        "[data-testid='stMultiSelect'] span[data-baseweb='tag']"
+        " {background:#e8f5e9; border:1px solid #a5d6a7; color:#1b5e20;"
+        " font-size:0.78rem; padding:2px 6px;}"
+        "[data-testid='stMultiSelect'] span[data-baseweb='tag'] svg"
+        " {width:0.9rem; height:0.9rem;}"
         "</style>", unsafe_allow_html=True)
 
 
@@ -1632,8 +1676,8 @@ def main() -> None:
     st.session_state["years_label"] = "Max"
 
     query = st.query_params
-    focus = query.get("ticker")
-    if query.get("view") == "analyse":
+    focus = query.get("fiche") or query.get("ticker")
+    if query.get("view") == "analyse" or query.get("fiche"):
         view_analysis(focus_ticker=focus)
     else:
         view = st.sidebar.radio("Vue", ["Analyse d'une valeur", "Galerie des listes",

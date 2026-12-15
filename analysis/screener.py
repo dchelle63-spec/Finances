@@ -125,9 +125,7 @@ def quality_score(info: dict, zscore: float | None,
                    None if div_yield is None
                    else div_yield >= t["dividend_yield_min"]))
 
-    avg_yield = info.get("fiveYearAvgDividendYield")
-    if avg_yield is not None and avg_yield >= 1:
-        avg_yield /= 100
+    avg_yield = _norm_yield(info.get("fiveYearAvgDividendYield"))
     checks.append(("rendement ≥ moyenne 5 ans",
                    None if (div_yield is None or not avg_yield)
                    else div_yield >= avg_yield))
@@ -151,9 +149,20 @@ def quality_score(info: dict, zscore: float | None,
 
 
 def _norm_yield(value) -> float | None:
+    """Rendement en fraction, gérant les deux unités de Yahoo.
+
+    Yahoo a livré historiquement une fraction (0.03 = 3 %) puis un
+    pourcentage (3.0 = 3 %). Un rendement > 25 % est irréaliste : au-delà
+    de ce seuil la valeur est un pourcentage, en dessous une fraction.
+    """
     if value is None:
         return None
-    return value / 100.0 if value > 1 else value
+    return value if value <= 0.25 else value / 100.0
+
+
+def dividend_yield_fraction(info: dict) -> float | None:
+    """Rendement du dividende en fraction (0.03 = 3 %)."""
+    return _norm_yield(info.get("dividendYield"))
 
 
 def _row_median(statements: dict | None, section: str, row: str) -> float | None:
