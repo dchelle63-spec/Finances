@@ -515,13 +515,6 @@ def filters_description(selected_zones: list, min_trend: float,
     parts.extend(f"{field} {query}" for field, query in cfilters.items())
     return " · ".join(parts)
 
-AUTO_ZONES = {
-    "Décote extrême": ["extreme_low"],
-    "Décote": ["extreme_low", "strong_discount", "discount"],
-    "Surcote": ["premium", "strong_premium", "extreme_high"],
-    "Surcote extrême": ["extreme_high"],
-}
-
 
 def zone_color(zone: str) -> str:
     return load_settings()["colors"].get(zone, "#888888")
@@ -560,9 +553,9 @@ def growth_class(info: dict, statements: dict | None = None) -> tuple[str, str] 
     return ("faible", GROWTH_LABELS["faible"] + detail)
 
 
-@st.cache_data(ttl=1800, show_spinner=False)
+@st.cache_data(ttl=21600, show_spinner=False)
 def zone_map(years) -> dict:
-    """Zone, z-score et tendance de toutes les valeurs suivies."""
+    """Zone, z-score et tendance de toutes les valeurs suivies (6 h)."""
     out: dict[str, dict] = {}
     for t in all_ticker_names():
         df = get_channel(t, years)
@@ -1142,7 +1135,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
 
 def view_gallery() -> None:
     lists = load_lists()
-    options = list(lists) + list(AUTO_ZONES)
+    options = ["Toutes les valeurs"] + list(lists)
     default_idx = options.index("Favoris") if "Favoris" in options else 0
 
     years = st.session_state.get("years")
@@ -1191,14 +1184,8 @@ def view_gallery() -> None:
                 "galerie", {})[preset_name.strip()] = preset
             save_settings(settings)
             st.rerun()
-    if chosen in AUTO_ZONES:
-        st.caption("Liste automatique (recalculée à chaque session, non "
-                   "modifiable) : les valeurs de TOUTES les listes suivies "
-                   "dans la zone choisie.")
-        zones = AUTO_ZONES[chosen]
-        tickers = [t for t in sorted(all_ticker_names())
-                   if zm.get(t, {}).get("zone") in zones]
-        tickers.sort(key=lambda t: zm[t]["zscore"])
+    if chosen == "Toutes les valeurs":
+        tickers = sorted(all_ticker_names())
     else:
         tickers = list(lists[chosen])
     with st.expander("🔎 Filtres", expanded=False):
@@ -1273,10 +1260,11 @@ def view_gallery() -> None:
             return True
         tickers = [t for t in tickers if visible(t)]
 
-    with st.spinner("Chargement des fondamentaux..."):
-        rows = fundamentals_rows(tickers, zm)
+    rows = None
     if cfilters:
-        kept = [(t, r) for t, r in zip(tickers, rows)
+        with st.spinner("Chargement des fondamentaux..."):
+            rows_all = fundamentals_rows(tickers, zm)
+        kept = [(t, r) for t, r in zip(tickers, rows_all)
                 if all((str(r.get(f, "—")) == q if f in CATEGORICAL_TABLE_COLS
                         else _filter_match(r.get(f), q))
                        for f, q in cfilters.items())]
@@ -1361,6 +1349,9 @@ def view_gallery() -> None:
         st.caption("🔎 " + filters_desc)
 
     if display_mode == "Tableau compact":
+        if rows is None:
+            with st.spinner("Chargement des fondamentaux..."):
+                rows = fundamentals_rows(tickers, zm)
         show_table(rows, key_prefix="galerie")
         return
 
@@ -1436,8 +1427,10 @@ def fiche_url(ticker: str) -> str:
     return f"?fiche={ticker}"
 
 
+@st.cache_data(ttl=1800, show_spinner=False)
 def fundamentals_rows(tickers: list[str], zm: dict,
                       removable: bool = False) -> list[dict]:
+    """Lignes de fondamentaux pour un tableau (mise en cache 30 min)."""
     rows = []
     for t in tickers:
         info = get_info(t)

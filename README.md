@@ -85,11 +85,10 @@ Quatre vues :
   profil de croissance, indicateurs clés (bêta, P/E, rendement, dette,
   marges, ROE, z-score).
 - **Galerie des listes** : tous les graphiques de la liste choisie côte
-  à côte (listes stockées dans `data/lists.json`), filtres par zone,
+  à côte (listes stockées dans `data/lists.json`), plus l'option
+  **« Toutes les valeurs »** (univers entier suivi), filtres par zone,
   tendance minimale, note minimale, profil de croissance et « décote
-  cohérente » (croissance EPS + rendement ≥ tendance prix), et
-  **listes automatiques** par zone (Décote extrême, Décote, Surcote,
-  Surcote extrême) calculées sur toutes les valeurs suivies.
+  cohérente » (croissance EPS + rendement ≥ tendance prix).
 - **Gestion des listes** : création, renommage, suppression et favori
   dans un popover « ⚙️ Gérer » ; ajout de valeurs par un multiselect
   avec recherche (à gauche), retrait par le multiselect des membres (à
