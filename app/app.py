@@ -6,6 +6,7 @@ Lancement depuis la racine du projet :
 
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote
 
@@ -210,6 +211,30 @@ def get_news(ticker: str) -> list[dict]:
     if data:
         diskcache.save(f"news_{ticker}", data)
     return data
+
+
+PARALLEL_WORKERS = 12
+
+
+def run_parallel(fn, items: list) -> list:
+    """Applique fn à chaque élément en parallèle (appels réseau Yahoo),
+    en conservant l'ordre ; séquentiel pour une liste courte."""
+    if len(items) <= 1:
+        return [fn(i) for i in items]
+    with ThreadPoolExecutor(max_workers=min(PARALLEL_WORKERS, len(items))) as ex:
+        return list(ex.map(fn, items))
+
+
+def prefetch_basics(tickers: list[str]) -> None:
+    """Réchauffe en parallèle les caches info / états financiers /
+    événements / canal, utilisés par les vignettes et les filtres."""
+    def warm(t: str):
+        info = get_info(t)
+        get_statements(t)
+        get_events(t)
+        get_channel(t, None)
+        return info
+    run_parallel(warm, tickers)
 
 
 REC_FR = {
@@ -1305,7 +1330,8 @@ def view_gallery() -> None:
                     e["trend"], info, get_statements(t)):
                 return False
             return True
-        tickers = [t for t in tickers if visible(t)]
+        tickers = [t for t, ok in
+                   zip(tickers, run_parallel(visible, tickers)) if ok]
 
     rows = None
     if cfilters:
@@ -1450,6 +1476,8 @@ def view_gallery() -> None:
 
     shown = (tickers[(page - 1) * page_size: page * page_size]
              if pages > 1 else tickers)
+    with st.spinner("Chargement des vignettes..."):
+        prefetch_basics(shown)
 
     for i in range(0, len(shown), cols_per_row):
         cols = st.columns(cols_per_row)
@@ -1521,72 +1549,76 @@ def fiche_url(ticker: str) -> str:
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
+@st.cache_data(ttl=1800, show_spinner=False)
+def fundamental_row(ticker: str, zm: dict) -> dict:
+    """Ligne de fondamentaux d'une valeur (mise en cache 30 min)."""
+    info = get_info(ticker)
+    profile = growth_class(info, get_statements(ticker))
+    e = zm.get(ticker, {})
+    price = info.get("currentPrice") or info.get("regularMarketPrice")
+    day_chg = info.get("regularMarketChangePercent")
+    if price is None or day_chg is None:
+        chan = get_channel(ticker, None)
+        if chan is not None and not chan.empty:
+            if price is None:
+                price = float(chan["close"].iloc[-1])
+            if day_chg is None and len(chan) >= 2:
+                prev = float(chan["close"].iloc[-2])
+                if prev:
+                    day_chg = (float(chan["close"].iloc[-1]) / prev - 1) * 100
+    rev = info.get("revenueGrowth")
+    earn = info.get("earningsGrowth")
+    div_yield = dividend_yield_fraction(info)
+    payout = info.get("payoutRatio")
+    score, max_score, failed = get_score(ticker, info, e.get("zscore"))
+    avg_yield = dividend_yield_5y_fraction(info)
+    yield_diff = (round(div_yield * 100 - avg_yield * 100, 1)
+                  if div_yield is not None and avg_yield else float("nan"))
+
+    def r(key, digits=1, scale=1.0):
+        v = info.get(key)
+        return round(v * scale, digits) if v is not None else float("nan")
+
+    return {
+        "Valeur": f"{display_name(ticker)} ({ticker})",
+        "Fiche": fiche_url(ticker),
+        "Profil": profile[1] if profile else "—",
+        "Score": f"{score}/{max_score}",
+        "Cours (€)": round(price, 2) if price else float("nan"),
+        "Jour %": (round(day_chg, 2)
+                   if day_chg is not None else float("nan")),
+        "P/E": r("trailingPE"),
+        "Rendement %": (round(div_yield * 100, 1)
+                        if div_yield is not None else float("nan")),
+        "Rend vs moy5 (pts)": yield_diff,
+        "Payout %": (round(payout * 100)
+                     if payout is not None else float("nan")),
+        "Dette/FP": r("debtToEquity", 0),
+        "Marge op. %": r("operatingMargins", scale=100),
+        "ROE %": r("returnOnEquity", scale=100),
+        "Croissance CA %": (round(rev * 100, 1)
+                            if rev is not None else float("nan")),
+        "Croissance bénéf. %": (round(earn * 100, 1)
+                                if earn is not None else float("nan")),
+        "Bêta": r("beta", 2),
+        "Z-score": (e.get("zscore")
+                    if e.get("zscore") is not None else float("nan")),
+        "Zone": ZONE_LABELS.get(e.get("zone", ""), "—"),
+        "Tendance %/an": (e.get("trend")
+                          if e.get("trend") is not None else float("nan")),
+        "Consensus": REC_FR.get(info.get("recommendationKey"),
+                                info.get("recommendationKey") or "—"),
+        "Potentiel %": (round((target / price - 1) * 100, 1)
+                        if (target := target_price(info)) and price
+                        else float("nan")),
+        "Critères manqués": ", ".join(failed) or "—",
+    }
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
 def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
-    """Lignes de fondamentaux pour un tableau (mise en cache 30 min)."""
-    rows = []
-    for t in tickers:
-        info = get_info(t)
-        profile = growth_class(info, get_statements(t))
-        e = zm.get(t, {})
-        price = info.get("currentPrice") or info.get("regularMarketPrice")
-        day_chg = info.get("regularMarketChangePercent")
-        if price is None or day_chg is None:
-            chan = get_channel(t, None)
-            if chan is not None and not chan.empty:
-                if price is None:
-                    price = float(chan["close"].iloc[-1])
-                if day_chg is None and len(chan) >= 2:
-                    prev = float(chan["close"].iloc[-2])
-                    if prev:
-                        day_chg = (float(chan["close"].iloc[-1]) / prev - 1) * 100
-        rev = info.get("revenueGrowth")
-        earn = info.get("earningsGrowth")
-        div_yield = dividend_yield_fraction(info)
-        payout = info.get("payoutRatio")
-        score, max_score, failed = get_score(t, info, e.get("zscore"))
-        avg_yield = dividend_yield_5y_fraction(info)
-        yield_diff = (round(div_yield * 100 - avg_yield * 100, 1)
-                      if div_yield is not None and avg_yield else float("nan"))
-
-        def r(key, digits=1, scale=1.0):
-            v = info.get(key)
-            return round(v * scale, digits) if v is not None else float("nan")
-
-        rows.append({
-            "Valeur": f"{display_name(t)} ({t})",
-            "Fiche": fiche_url(t),
-            "Profil": profile[1] if profile else "—",
-            "Score": f"{score}/{max_score}",
-            "Cours (€)": round(price, 2) if price else float("nan"),
-            "Jour %": (round(day_chg, 2)
-                       if day_chg is not None else float("nan")),
-            "P/E": r("trailingPE"),
-            "Rendement %": (round(div_yield * 100, 1)
-                            if div_yield is not None else float("nan")),
-            "Rend vs moy5 (pts)": yield_diff,
-            "Payout %": (round(payout * 100)
-                         if payout is not None else float("nan")),
-            "Dette/FP": r("debtToEquity", 0),
-            "Marge op. %": r("operatingMargins", scale=100),
-            "ROE %": r("returnOnEquity", scale=100),
-            "Croissance CA %": (round(rev * 100, 1)
-                                if rev is not None else float("nan")),
-            "Croissance bénéf. %": (round(earn * 100, 1)
-                                    if earn is not None else float("nan")),
-            "Bêta": r("beta", 2),
-            "Z-score": (e.get("zscore")
-                        if e.get("zscore") is not None else float("nan")),
-            "Zone": ZONE_LABELS.get(e.get("zone", ""), "—"),
-            "Tendance %/an": (e.get("trend")
-                              if e.get("trend") is not None else float("nan")),
-            "Consensus": REC_FR.get(info.get("recommendationKey"),
-                                    info.get("recommendationKey") or "—"),
-            "Potentiel %": (round((target / price - 1) * 100, 1)
-                            if (target := target_price(info)) and price
-                            else float("nan")),
-            "Critères manqués": ", ".join(failed) or "—",
-        })
-    return rows
+    """Lignes de fondamentaux d'un tableau, calculées en parallèle."""
+    return run_parallel(lambda t: fundamental_row(t, zm), list(tickers))
 
 
 def favorite_lists() -> list[str]:
