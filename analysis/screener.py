@@ -165,6 +165,11 @@ def dividend_yield_fraction(info: dict) -> float | None:
     return _norm_yield(info.get("dividendYield"))
 
 
+def dividend_yield_5y_fraction(info: dict) -> float | None:
+    """Rendement moyen sur 5 ans en fraction (0.03 = 3 %)."""
+    return _norm_yield(info.get("fiveYearAvgDividendYield"))
+
+
 def _row_median(statements: dict | None, section: str, row: str) -> float | None:
     df = (statements or {}).get(section)
     if df is None or df.empty or row not in df.index:

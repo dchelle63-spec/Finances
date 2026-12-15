@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from analysis.regression import channel_summary, regression_channel  # noqa: E402
 from analysis.screener import (dividend_yield_fraction,  # noqa: E402
+                               dividend_yield_5y_fraction,  # noqa: E402
                                earnings_growth_median, quality_score)
 from app.logos import fetch_logo_bytes  # noqa: E402
 from app.settings import load_settings, save_settings  # noqa: E402
@@ -416,7 +417,7 @@ def show_table(rows: list[dict], key_prefix: str = "table",
             on_click=remove_member_clicked,
             help="Retirer la valeur de la liste")
     st.dataframe(style_table(df), hide_index=True, column_config=config,
-                 use_container_width=True, height=min(800, 40 * len(df) + 60))
+                 use_container_width=True, height=min(800, 40 * len(df) + 90))
 
 
 def get_logo(ticker: str) -> bytes | None:
@@ -828,7 +829,7 @@ def metric_row(info: dict, summary: dict, df: pd.DataFrame,
     colored_metric(cols[7], "ROE", fmt(roe, pct=True),
                    rule_color(roe * 100 if roe is not None else None, "roe"))
     colored_metric(cols[8], "Z-score canal", f"{summary['zscore']:+.2f}", zcolor)
-    avg_yield = dividend_yield_fraction(info)
+    avg_yield = dividend_yield_5y_fraction(info)
     if dy is not None and avg_yield:
         diff = dy * 100 - avg_yield
         diff_color = "#2ecc71" if diff >= 0 else "#e74c3c"
@@ -1144,9 +1145,9 @@ def view_gallery() -> None:
     else:
         tickers = list(lists[chosen])
     presets = load_settings().get("filter_presets", {}).get("galerie", {})
-    fexp, ffav = st.columns([4.2, 2.3])
-    with fexp:
-        with st.expander("🔎 Filtres de la galerie", expanded=False):
+    hfilt, hfav = st.columns([5.4, 2.6])
+    with hfilt:
+        with st.expander("🔎 Filtres", expanded=False):
             f0, f0b = st.columns([6, 1])
             f0.caption("Texte « contient » ; numériques : >, >=, <, <=, = "
                        "(ex. « >15 »).")
@@ -1177,25 +1178,34 @@ def view_gallery() -> None:
                      "le rendement suivent la tendance prix du canal "
                      "(écart ≥ −2 pts) ; peut être long au premier calcul.")
             st.caption("Colonnes du tableau :")
-            grid = st.columns(4)
+            grid = st.columns(6)
             for i, field in enumerate(COLUMN_FILTERS):
-                with grid[i % 4]:
+                with grid[i % 6]:
                     if field in CATEGORICAL_TABLE_COLS:
                         st.selectbox(field, ["(tous)"] + list(ZONE_LABELS.values()),
                                      key=f"galcol_{field}")
                     else:
                         st.text_input(field, key=f"galcol_{field}")
-    with ffav:
-        st.caption("⭐ **Favoris de filtres** (filtres + colonnes)")
-        pick = st.selectbox("Charger un favori (application immédiate)",
-                            ["—"] + list(presets), key="gal_preset_pick",
-                            on_change=apply_filter_preset, args=(presets,))
-        preset_name = st.text_input("Nom du nouveau favori",
-                                    key="gal_preset_name",
-                                    label_visibility="collapsed",
-                                    placeholder="Nom du nouveau favori…")
-        savc, delc = st.columns(2)
-        if savc.button("💾 Sauver", use_container_width=True) \
+    with hfav:
+        pick_col, del_col = st.columns([3.2, 1])
+        pick = pick_col.selectbox(
+            "⭐ Favori (application immédiate)", ["—"] + list(presets),
+            key="gal_preset_pick", label_visibility="collapsed",
+            on_change=apply_filter_preset, args=(presets,))
+        if pick != "—" and del_col.button("🗑️", use_container_width=True,
+                                          help=f"Effacer le favori « {pick} »"):
+            settings = load_settings()
+            del settings["filter_presets"]["galerie"][pick]
+            save_settings(settings)
+            st.session_state.pop("gal_preset_pick", None)
+            st.rerun()
+        name_col, save_col = st.columns([3.2, 1])
+        preset_name = name_col.text_input(
+            "Nouveau favori", key="gal_preset_name", label_visibility="collapsed",
+            placeholder="Nom du nouveau favori…")
+        if save_col.button("💾", use_container_width=True,
+                           help="Sauver les filtres actuels (y compris les "
+                                "colonnes) comme favori") \
                 and preset_name.strip():
             preset = {"gal_zones": selected_zones, "gal_trend": min_trend,
                       "gal_growth": selected_growth, "gal_score": min_score,
@@ -1208,12 +1218,6 @@ def view_gallery() -> None:
             settings.setdefault("filter_presets", {}).setdefault(
                 "galerie", {})[preset_name.strip()] = preset
             save_settings(settings)
-            st.rerun()
-        if pick != "—" and delc.button("🗑️ Effacer", use_container_width=True):
-            settings = load_settings()
-            del settings["filter_presets"]["galerie"][pick]
-            save_settings(settings)
-            st.session_state.pop("gal_preset_pick", None)
             st.rerun()
     cfilters = column_filters_state()
     n_active = (len(selected_zones) + len(selected_growth)
@@ -1394,6 +1398,19 @@ def view_gallery() -> None:
             st.write("")
 
 
+def fiche_url(ticker: str) -> str:
+    """URL absolue de la fiche (les liens relatifs ne marchent pas dans
+    les cellules de st.dataframe)."""
+    host = ""
+    try:
+        host = st.context.headers.get("Host", "")
+    except Exception:  # noqa: BLE001
+        host = ""
+    if host:
+        return f"http://{host}/?fiche={ticker}"
+    return f"?fiche={ticker}"
+
+
 def fundamentals_rows(tickers: list[str], zm: dict,
                       removable: bool = False) -> list[dict]:
     rows = []
@@ -1402,43 +1419,53 @@ def fundamentals_rows(tickers: list[str], zm: dict,
         profile = growth_class(info, get_statements(t))
         e = zm.get(t, {})
         price = info.get("currentPrice") or info.get("regularMarketPrice")
+        if price is None:
+            chan = get_channel(t, None)
+            if chan is not None and not chan.empty:
+                price = float(chan["close"].iloc[-1])
         rev = info.get("revenueGrowth")
         earn = info.get("earningsGrowth")
         div_yield = dividend_yield_fraction(info)
         payout = info.get("payoutRatio")
         score, max_score, failed = get_score(t, info, e.get("zscore"))
-        avg_yield = dividend_yield_fraction(info)
+        avg_yield = dividend_yield_5y_fraction(info)
         yield_diff = (round(div_yield * 100 - avg_yield * 100, 1)
-                      if div_yield is not None and avg_yield else None)
+                      if div_yield is not None and avg_yield else float("nan"))
 
         def r(key, digits=1, scale=1.0):
             v = info.get(key)
-            return round(v * scale, digits) if v is not None else None
+            return round(v * scale, digits) if v is not None else float("nan")
 
         rows.append({
-            "Valeur": f"[{display_name(t)} ({t})](?fiche={t})",
+            "Valeur": f"[{display_name(t)} ({t})]({fiche_url(t)})",
             **({"Retirer": "✖"} if removable else {}),
             "Profil": profile[1] if profile else "—",
             "Score": f"{score}/{max_score}",
-            "Cours (€)": round(price, 2) if price else None,
+            "Cours (€)": round(price, 2) if price else float("nan"),
             "P/E": r("trailingPE"),
-            "Rendement %": round(div_yield * 100, 1) if div_yield is not None else None,
+            "Rendement %": (round(div_yield * 100, 1)
+                            if div_yield is not None else float("nan")),
             "Rend vs moy5 (pts)": yield_diff,
-            "Payout %": round(payout * 100) if payout is not None else None,
+            "Payout %": (round(payout * 100)
+                         if payout is not None else float("nan")),
             "Dette/FP": r("debtToEquity", 0),
             "Marge op. %": r("operatingMargins", scale=100),
             "ROE %": r("returnOnEquity", scale=100),
-            "Croissance CA %": round(rev * 100, 1) if rev is not None else None,
-            "Croissance bénéf. %": round(earn * 100, 1) if earn is not None else None,
+            "Croissance CA %": (round(rev * 100, 1)
+                                if rev is not None else float("nan")),
+            "Croissance bénéf. %": (round(earn * 100, 1)
+                                    if earn is not None else float("nan")),
             "Bêta": r("beta", 2),
-            "Z-score": e.get("zscore"),
+            "Z-score": (e.get("zscore")
+                        if e.get("zscore") is not None else float("nan")),
             "Zone": ZONE_LABELS.get(e.get("zone", ""), "—"),
-            "Tendance %/an": e.get("trend"),
+            "Tendance %/an": (e.get("trend")
+                              if e.get("trend") is not None else float("nan")),
             "Consensus": REC_FR.get(info.get("recommendationKey"),
                                     info.get("recommendationKey") or "—"),
             "Potentiel %": (round((target / price - 1) * 100, 1)
                             if (target := target_price(info)) and price
-                            else None),
+                            else float("nan")),
             "Critères manqués": ", ".join(failed) or "—",
         })
     return rows

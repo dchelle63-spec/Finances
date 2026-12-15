@@ -151,8 +151,9 @@ Autres fonctionnalités :
   choix dans le selectbox « ⭐ Favori » applique le favori immédiatement,
   un champ + bouton permet de sauver les filtres courants (y compris
   tous les filtres de colonnes), un bouton « ↺ Tout effacer »
-  réinitialise. Les favoris sont gérés à droite du bandeau « 🔎 Filtres
-  de la galerie ». Au-dessus des graphiques, une ligne
+  réinitialise. Les favoris sont compactés à droite du bandeau « 🔎
+  Filtres » (sur la même ligne que la liste affichée) et enregistrent
+  filtres principaux + colonnes. Au-dessus des graphiques, une ligne
   décrit les filtres actifs (ex. « Zone : décote forte · P/E < 15 »).
   Les listes peuvent être marquées **⭐ favorites** (gestion des listes
   et galerie).
