@@ -180,7 +180,7 @@ def get_events(ticker: str) -> dict:
 @st.cache_data(ttl=86400, show_spinner=False)
 def get_statements(ticker: str) -> dict:
     """États financiers annuels (pour les médianes marge / ROE du score)."""
-    disk = diskcache.load(f"statements_{ticker}", DISK_TTL_HOURS["statements"])
+    disk = diskcache.load(f"statements2_{ticker}", DISK_TTL_HOURS["statements"])
     if disk is not None:
         return disk
     try:
@@ -188,7 +188,7 @@ def get_statements(ticker: str) -> dict:
     except Exception:  # noqa: BLE001
         return {}
     if any(df is not None and not df.empty for df in data.values()):
-        diskcache.save(f"statements_{ticker}", data)
+        diskcache.save(f"statements2_{ticker}", data)
     return data
 
 
@@ -694,6 +694,227 @@ def pe_figure(df: pd.DataFrame, eps: pd.Series) -> tuple[go.Figure, float, float
     return fig, float(pe.iloc[-1]), median
 
 
+def _stmt_series(stmt: dict, table: str, key: str) -> pd.Series:
+    """Série numérique annuelle d'un poste des états financiers Yahoo."""
+    df = (stmt or {}).get(table)
+    if df is None or df.empty or key not in df.index:
+        return pd.Series(dtype=float)
+    s = df.loc[key]
+    if isinstance(s, pd.DataFrame):
+        s = s.iloc[0]
+    s = pd.to_numeric(s, errors="coerce").dropna()
+    s.index = pd.to_datetime(s.index, errors="coerce")
+    s = s[s.index.notna()].sort_index()
+    return s[~s.index.duplicated(keep="last")]
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def quality_history(ticker: str) -> pd.DataFrame | None:
+    """Indicateurs de qualité par exercice (marges, ROE, EPS, FCF, dette).
+
+    Yahoo ne fournit que ~4 exercices annuels : le graphique est
+    construit sur les exercices disponibles.
+    """
+    stmt = get_statements(ticker)
+    if not stmt:
+        return None
+    ni = _stmt_series(stmt, "income_statement", "Net Income")
+    margin = _stmt_series(stmt, "income_statement", "Operating Margin")
+    if margin.empty:
+        op_inc = _stmt_series(stmt, "income_statement", "Operating Income")
+        revenue = _stmt_series(stmt, "income_statement", "Total Revenue")
+        if revenue.empty:
+            revenue = _stmt_series(stmt, "income_statement",
+                                   "Operating Revenue")
+        margin = op_inc / revenue.replace(0, float("nan"))
+    eps = _stmt_series(stmt, "income_statement", "Diluted EPS")
+    if eps.empty:
+        eps = _stmt_series(stmt, "income_statement", "Basic EPS")
+    if eps.empty:
+        shares = (get_info(ticker) or {}).get("sharesOutstanding")
+        if shares:
+            eps = ni / shares
+    equity = _stmt_series(stmt, "balance_sheet", "Stockholders Equity")
+    debt = _stmt_series(stmt, "balance_sheet", "Total Debt")
+    fcf = _stmt_series(stmt, "cashflow", "Free Cash Flow")
+    div = _stmt_series(stmt, "cashflow", "Cash Dividends Paid").abs()
+
+    def ratio(a: pd.Series, b: pd.Series, scale: float = 100) -> pd.Series:
+        b_safe = b.replace(0, float("nan"))
+        r = (a / b_safe * scale).replace(
+            [float("inf"), float("-inf")], float("nan"))
+        return r.dropna()
+
+    qh = pd.DataFrame({
+        "Marge op. %": margin * 100,
+        "ROE %": ratio(ni, equity),
+        "EPS": eps,
+        "Dette/FP %": ratio(debt, equity),
+        "FCF (M€)": fcf / 1e6,
+        "Résultat net (M€)": ni / 1e6,
+        "Dividendes (M€)": div / 1e6,
+    }).dropna(how="all")
+    qh.index = pd.to_datetime(qh.index)
+    if len(qh) < 2:
+        return None
+    return qh
+
+
+def quality_figure(qh: pd.DataFrame) -> go.Figure:
+    """Graphique marges / ROE (%) + EPS (axe droit) par exercice."""
+    fig = go.Figure()
+    for col, name, color, dash in (
+            ("Marge op. %", "Marge op. %", "#3498db", "solid"),
+            ("ROE %", "ROE %", "#2ecc71", "solid"),
+            ("EPS", "EPS", "#f39c12", "dot")):
+        s = qh[col].dropna()
+        fig.add_trace(go.Scatter(
+            x=pd.to_datetime(s.index).year, y=s, name=name,
+            mode="lines+markers",
+            yaxis="y2" if name == "EPS" else "y",
+            line=dict(width=2, color=color, dash=dash)))
+    fig.update_layout(
+        height=300, margin=dict(l=10, r=10, t=30, b=10),
+        title=dict(text="Marges et ROE par exercice (EPS en pointillé, "
+                        "axe droit)", font=dict(size=13)),
+        yaxis=dict(title="%", ticksuffix=" %"),
+        yaxis2=dict(overlaying="y", side="right", showgrid=False),
+        legend=dict(orientation="h", y=1.14),
+        hovermode="x unified")
+    return fig
+
+
+def fcf_quality(qh: pd.DataFrame | None, info: dict) -> dict:
+    """FCF / résultat net et couverture du dividende (dernier exercice)."""
+    out = {"fcf_ratio": None, "coverage": None, "payout": None}
+    if qh is not None and not qh.empty:
+        last = qh.iloc[-1]
+        ni, fcf, div = last.get("Résultat net (M€)"), last.get("FCF (M€)"), \
+            last.get("Dividendes (M€)")
+        if pd.notna(ni) and pd.notna(fcf) and ni > 0:
+            out["fcf_ratio"] = fcf / ni
+        if pd.notna(div) and pd.notna(ni) and div > 0:
+            out["coverage"] = ni / div
+    if out["coverage"] is None and info.get("payoutRatio"):
+        pr = info["payoutRatio"]
+        if pr > 0:
+            out["coverage"] = 1 / pr
+    return out
+
+
+def value_trap_risk(ticker: str, info: dict) -> tuple[str, str, list[str]]:
+    """Verdict « piège à valeur » : signaux d'érosion du modèle économique.
+
+    Retourne (couleur, verdict, détails). Couleur : vert = pas de signal
+    d'érosion, orange = vigilance, rouge = érosion probable, gris =
+    données insuffisantes.
+    """
+    qh = quality_history(ticker)
+    details: list[str] = []
+    bad = warn = 0
+    if qh is None:
+        return "gris", "⚪ Données insuffisantes pour juger de l'érosion", details
+    span = f"{qh.index[0]:%Y} → {qh.index[-1]:%Y}"
+
+    def trend(col: str, bad_at: float, warn_at: float, higher_better: bool,
+               unit: str, digits: int = 1) -> None:
+        nonlocal bad, warn
+        s = qh[col].dropna()
+        if len(s) < 2:
+            return
+        diff = float(s.iloc[-1] - s.iloc[0])
+        desc = (f"{col} : {s.iloc[0]:.{digits}f} → {s.iloc[-1]:.{digits}f} "
+                f"{unit} ({span})")
+        worsening = diff <= bad_at if higher_better else diff >= bad_at
+        soft = diff <= warn_at if higher_better else diff >= warn_at
+        if worsening:
+            details.append(f"🔴 {desc} — dégradation nette")
+            bad += 1
+        elif soft:
+            details.append(f"⚠️ {desc} — léger tassement")
+            warn += 1
+        else:
+            details.append(f"✅ {desc} — stable ou en amélioration")
+
+    trend("Marge op. %", -2, -1, True, "pts")
+    trend("ROE %", -5, -2.5, True, "pts")
+    eps = qh["EPS"].dropna()
+    if len(eps) >= 2 and eps.iloc[0]:
+        chg = float(eps.iloc[-1] / eps.iloc[0] - 1)
+        desc = f"EPS : {eps.iloc[0]:.2f} → {eps.iloc[-1]:.2f} ({span})"
+        if chg <= -0.2:
+            details.append(f"🔴 {desc} — recul marqué")
+            bad += 1
+        elif chg <= -0.1:
+            details.append(f"⚠️ {desc} — recul modéré")
+            warn += 1
+        else:
+            details.append(f"✅ {desc} — stable ou en hausse")
+    de = qh["Dette/FP %"].dropna()
+    if len(de) >= 2:
+        diff = float(de.iloc[-1] - de.iloc[0])
+        desc = f"Dette/FP : {de.iloc[0]:.0f} % → {de.iloc[-1]:.0f} % ({span})"
+        if diff >= 40:
+            details.append(f"🔴 {desc} — endettement en forte hausse")
+            bad += 1
+        elif diff >= 20:
+            details.append(f"⚠️ {desc} — endettement en hausse")
+            warn += 1
+        else:
+            details.append(f"✅ {desc} — endettement stable ou en baisse")
+    fcf_s = qh["FCF (M€)"].dropna()
+    ni_s = qh["Résultat net (M€)"].dropna()
+    if not fcf_s.empty:
+        if fcf_s.iloc[-1] < 0:
+            details.append("🔴 FCF négatif sur le dernier exercice")
+            bad += 1
+        elif not ni_s.empty and ni_s.iloc[-1] > 0:
+            ratio = float(fcf_s.iloc[-1] / ni_s.iloc[-1])
+            if ratio < 0:
+                details.append("🔴 FCF négatif sur le dernier exercice")
+                bad += 1
+            elif ratio < 0.5:
+                details.append(f"⚠️ FCF / résultat net : {ratio * 100:.0f} % "
+                               "— bénéfices peu convertis en cash")
+                warn += 1
+            else:
+                details.append(f"✅ FCF / résultat net : {ratio * 100:.0f} %")
+    div_s = qh["Dividendes (M€)"].dropna()
+    if not div_s.empty and not ni_s.empty and div_s.iloc[-1] > 0:
+        if ni_s.iloc[-1] <= 0:
+            details.append("🔴 Dividende versé sans bénéfice pour le couvrir")
+            bad += 1
+        else:
+            cover = float(ni_s.iloc[-1] / div_s.iloc[-1])
+            if cover < 1:
+                details.append(f"🔴 Dividende non couvert par le résultat "
+                               f"(couverture {cover:.2f}x)")
+                bad += 1
+            elif cover < 1.5:
+                details.append(f"⚠️ Couverture du dividende faible : {cover:.2f}x")
+                warn += 1
+            else:
+                details.append(f"✅ Dividende couvert par le résultat "
+                               f"({cover:.2f}x)")
+    elif not qh["Dividendes (M€)"].dropna().size:
+        details.append("ℹ️ Pas de dividende versé sur la période (neutre "
+                       "pour ce verdict)")
+    if not (bad or warn):
+        verdict = ("🟢 Pas de signal d'érosion — décote vraisemblablement "
+                   "passagère (à recouper avec la concurrence et la "
+                   "gestion)")
+    elif bad >= 2:
+        verdict = ("🔴 Érosion probable : plusieurs signaux de dégradation "
+                   "— décote possiblement justifiée")
+    elif bad == 1:
+        verdict = ("🟠 Vigilance : un signal de dégradation caractérisé — "
+                   "à surveiller avant d'acheter")
+    else:
+        verdict = "🟠 Vigilance : signaux faibles mais présents"
+    return ("rouge" if bad >= 2 else
+            "orange" if (bad or warn) else "vert"), verdict, details
+
+
 def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
                    height: int = 560) -> go.Figure:
     name = display_name(ticker)
@@ -1146,6 +1367,43 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                    "seul dernier bilan) · rendement ≥ 3 % · rendement ≥ "
                    "moyenne 5 ans · dividende couvert par le FCF · dividende "
                    "stable ou croissant sur 5 ans · z-score ≤ 0.")
+    with st.expander("🪤 Piège à valeur ? Qualité dans le temps"):
+        vt_color, vt_verdict, vt_details = value_trap_risk(ticker, info)
+        vt_hex = {"vert": "#2ecc71", "orange": "#f39c12",
+                  "rouge": "#e74c3c", "gris": "#888888"}[vt_color]
+        st.markdown(f"<div style='font-weight:700;font-size:1.05rem;"
+                    f"color:{vt_hex}'>{vt_verdict}</div>",
+                    unsafe_allow_html=True)
+        qh = quality_history(ticker)
+        fq = fcf_quality(qh, info)
+        c1, c2, c3 = st.columns(3)
+        colored_metric(c1, "FCF / Résultat net",
+                       f"{fq['fcf_ratio'] * 100:.0f} %"
+                       if fq["fcf_ratio"] is not None else "—",
+                       "#e74c3c" if (fq["fcf_ratio"] is not None
+                                     and fq["fcf_ratio"] < 0.5) else "#2ecc71")
+        colored_metric(c2, "Couverture du dividende",
+                       f"{fq['coverage']:.2f}x"
+                       if fq["coverage"] is not None else "—",
+                       "#e74c3c" if (fq["coverage"] is not None
+                                     and fq["coverage"] < 1)
+                       else "#f39c12" if (fq["coverage"] is not None
+                                          and fq["coverage"] < 1.5)
+                       else "#2ecc71")
+        colored_metric(c3, "Payout (Yahoo)",
+                       f"{info['payoutRatio'] * 100:.0f} %"
+                       if info.get("payoutRatio") else "—", "#1a1a2e")
+        if qh is None:
+            st.caption("États financiers Yahoo insuffisants pour tracer la "
+                       "qualité dans le temps.")
+        else:
+            st.plotly_chart(quality_figure(qh), use_container_width=True,
+                            height=300, theme=None)
+            st.caption(f"Historique disponible : {qh.index[0]:%Y} à "
+                       f"{qh.index[-1]:%Y} (Yahoo ne fournit que ~4 "
+                       "exercices annuels).")
+        for d in vt_details:
+            st.markdown(f"- {d}")
     with st.expander("🏢 Entreprise & données clés"):
         business_section(info)
     with st.expander("📈 Historique du P/E"):
@@ -1735,6 +1993,8 @@ GLOSSARY_TERM_ICONS = {
     "Croissance CA / bénéfices": "📈", "Profils 🚀 📈 🐢": "🏅",
     "Cohérence décote": "⚖️", "Consensus / Potentiel %": "🧑‍💼",
     "Var. 52 semaines / écart au plus haut": "📆",
+    "Piège à valeur": "🪤", "FCF / Résultat net": "💰",
+    "Couverture du dividende": "🛡️",
 }
 
 GLOSSARY = [
@@ -1814,6 +2074,23 @@ GLOSSARY = [
          "rendement ≥ 3 %, rendement ≥ moyenne 5 ans, dividende couvert par "
          "le FCF, dividende stable, z ≤ 0. Vise la qualité, pas la "
          "valorisation : il se lit avec le z-score."),
+        ("FCF / Résultat net",
+         "Free cash flow / bénéfice net (dernier exercice). Mesure la "
+         "qualité comptable des bénéfices : > 80 %, les profits se "
+         "convertissent en cash ; < 50 %, les bénéfices restent sur le "
+         "papier ou sont absorbés par le réinvestissement — signe d'un "
+         "modèle sous pression."),
+        ("Couverture du dividende",
+         "Bénéfice net / dividende versé (en x). > 1,5x : dividende "
+         "confortable ; 1 à 1,5x : serré ; < 1x : le dividende n'est pas "
+         "couvert par le résultat — risque de coupe ou d'endettement."),
+        ("Piège à valeur",
+         "Verdict sur l'érosion du modèle économique, à distinguer d'une "
+         "décote passagère : évolution de la marge op., du ROE, des EPS, "
+         "de la Dette/FP, FCF négatif et dividende non couvert. 🟢 pas de "
+         "signal d'érosion · 🟠 vigilance (1 signal) · 🔴 érosion probable "
+         "(2 signaux ou plus). Se lit avec la « Cohérence décote » et le "
+         "graphique de qualité."),
     ]),
     ("Croissance & signaux", [
         ("Croissance CA / bénéfices",

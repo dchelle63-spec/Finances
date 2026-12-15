@@ -117,6 +117,13 @@ Autres fonctionnalités :
   décote vraisemblablement excessive si décote (vert) ; −2 à −10 pts :
   croissance modérément inférieure (orange) ; < −10 pts : décote
   suspecte, risque de casse de régime (rouge).
+- **Piège à valeur ? Qualité dans le temps** (vue analyse, expander
+  « 🪤 ») : verdict 🟢/🟠/🔴 distinguant une décote passagère d'une
+  érosion du modèle économique — évolution de la marge op., du ROE, des
+  EPS et de la Dette/FP entre le premier et le dernier exercice
+  disponible, FCF négatif, dividende non couvert ; graphique marges /
+  ROE / EPS par exercice (~4 ans, Yahoo) et tuiles FCF/résultat net,
+  couverture du dividende et payout.
 - **Consensus analystes** : recommandation (colorée : vert = achat,
   rouge = vente, jaune = conserver — couleurs configurables), objectif
   moyen (avec potentiel vs cours) et nombre d'analystes (Yahoo) en vue

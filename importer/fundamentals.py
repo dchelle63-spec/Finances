@@ -30,8 +30,9 @@ BALANCE_KEYS = [
 ]
 
 INCOME_KEYS = [
-    "Total Revenue", "Operating Income", "Net Income", "Gross Profit",
-    "EBITDA", "Diluted EPS", "Operating Margin", "Net Profit Margin",
+    "Total Revenue", "Operating Revenue", "Operating Income", "Net Income",
+    "Gross Profit", "EBITDA", "Diluted EPS", "Basic EPS", "Operating Margin",
+    "Net Profit Margin",
 ]
 
 CASHFLOW_KEYS = [
