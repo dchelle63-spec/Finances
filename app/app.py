@@ -774,12 +774,11 @@ def quality_figure(qh: pd.DataFrame) -> go.Figure:
             yaxis="y2" if name == "EPS" else "y",
             line=dict(width=2, color=color, dash=dash)))
     fig.update_layout(
-        height=300, margin=dict(l=10, r=10, t=30, b=10),
-        title=dict(text="Marges et ROE par exercice (EPS en pointillé, "
-                        "axe droit)", font=dict(size=13)),
+        height=340, margin=dict(l=55, r=75, t=55, b=45),
         yaxis=dict(title="%", ticksuffix=" %"),
         yaxis2=dict(overlaying="y", side="right", showgrid=False),
-        legend=dict(orientation="h", y=1.14),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02,
+                    xanchor="left", x=0, font=dict(size=12)),
         hovermode="x unified")
     return fig
 
@@ -1417,7 +1416,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                        "qualité dans le temps.")
         else:
             st.plotly_chart(quality_figure(qh), use_container_width=True,
-                            height=300, theme=None)
+                            height=340, theme=None)
             st.caption(f"Historique disponible : {qh.index[0]:%Y} à "
                        f"{qh.index[-1]:%Y} (Yahoo ne fournit que les ~4-5 "
                        "derniers exercices annuels).")
