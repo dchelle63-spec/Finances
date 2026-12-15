@@ -184,9 +184,11 @@ Autres fonctionnalités :
   ROE, payout) sont affichés avec une décimale et le signe %.
 - **Tableaux** : colonne « Jour % » (variation du cours du jour, en
   vert/rouge/orange comme les graphiques) juste après « Cours (€) » ;
-  filtrable. **Colonnes-listes ⭐** : une colonne par liste à droite du
-  nom — cliquez « ⭐+ » pour ajouter la valeur à cette liste, « ✖ »
-  pour la retirer (galerie en tableau compact et gestion des listes). Les listes intégrées importées (PEA, PEA-PME…) peuvent
+  filtrable.
+- **⭐ Listes en vue analyse** : à droite du titre du graphique, un
+  popover « ⭐ Listes (n) » montre les listes contenant la valeur
+  (avec ✖ pour retirer) et permet de l'ajouter à une autre liste
+  (selectbox + bouton). Les listes intégrées importées (PEA, PEA-PME…) peuvent
   être supprimées : elles sont mémorisées dans
   `deleted_lists` (settings) et ne sont pas recréées par l'import ;
   les recréer avec le même nom les restaure.

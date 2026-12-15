@@ -428,52 +428,40 @@ def apply_column_filters(rows: list[dict],
     return out
 
 
-def toggle_list_member(list_name: str, tickers: list[str],
-                       key: str) -> None:
-    """Callback « ⭐+ / ✖ » d'une colonne-liste : ajoute ou retire la
-    valeur de la liste."""
-    click = st.session_state.get(key)
-    if not click or not tickers:
-        return
-    row = click["row"]
-    if not (0 <= row < len(tickers)):
-        return
-    ticker = tickers[row]
+def list_star_controls(ticker: str) -> None:
+    """Étoile ⭐ à droite du titre d'analyse : listes contenant la valeur
+    (avec ✖ pour retirer) et ajout à une autre liste."""
     lists = load_lists()
-    members = lists.setdefault(list_name, [])
-    if ticker in members:
-        members.remove(ticker)
-    else:
-        members.append(ticker)
-    save_lists(lists)
+    member_of = [l for l in lists if ticker in lists[l]]
+    with st.popover(f"⭐ Listes ({len(member_of)})"):
+        if member_of:
+            st.caption("Présente dans :")
+            for lname in member_of:
+                c1, c2 = st.columns([3, 1])
+                c1.markdown(f"⭐ **{lname}**")
+                if c2.button("✖", key=f"star_rm_{lname}_{ticker}",
+                             use_container_width=True):
+                    lists[lname].remove(ticker)
+                    save_lists(lists)
+                    st.rerun()
+        others = [l for l in lists if l not in member_of]
+        if others:
+            st.caption("Ajouter à :")
+            target = st.selectbox("Choisir une liste", others,
+                                  key=f"star_add_{ticker}", index=None)
+            if st.button("➕ Ajouter", use_container_width=True) and target:
+                lists[target].append(ticker)
+                save_lists(lists)
+                st.rerun()
 
 
-def show_table(rows: list[dict], key_prefix: str = "table",
-               tickers: list[str] | None = None,
-               all_lists: dict[str, list[str]] | None = None) -> None:
+def show_table(rows: list[dict], key_prefix: str = "table") -> None:
     df = pd.DataFrame(rows)
     st.caption("Cliquez sur un en-tête de colonne pour trier. "
-               "L'icône ↗ à droite du nom ouvre l'analyse."
-               + (" Colonnes ⭐ : cliquez ⭐+ pour ajouter la valeur à la "
-                  "liste, ✖ pour la retirer."
-                  if all_lists and tickers else ""))
+               "L'icône ↗ à droite du nom ouvre l'analyse.")
     config = {"Fiche": st.column_config.LinkColumn(
         "", display_text="↗", width="small",
         help="Ouvrir l'analyse dans un nouvel onglet")}
-    if all_lists and tickers and len(tickers) == len(df):
-        membership = {t: {l for l, m in all_lists.items() if t in m}
-                      for t in tickers}
-        insert_at = list(df.columns).index("Fiche") + 1 \
-            if "Fiche" in df.columns else len(df.columns)
-        for i, list_name in enumerate(sorted(all_lists)):
-            key = f"listbtn_{key_prefix}_{i}"
-            cells = ["✖" if list_name in membership[t] else "⭐+"
-                     for t in tickers]
-            df.insert(insert_at + i, f"⭐ {list_name}", cells)
-            config[f"⭐ {list_name}"] = st.column_config.ButtonColumn(
-                list_name, type="tertiary", key=key,
-                on_click=toggle_list_member, args=(list_name, tickers, key),
-                help=f"Ajouter ⭐+ ou retirer ✖ de la liste « {list_name} »")
     st.dataframe(style_table(df), hide_index=True, column_config=config,
                  use_container_width=True, height=min(800, 40 * len(df) + 90))
 
@@ -1090,13 +1078,15 @@ def view_analysis(focus_ticker: str | None = None) -> None:
     info = get_info(ticker)
     score, max_score, failed = get_score(ticker, info, summary["zscore"])
 
-    head_logo, head_title = st.columns([1, 22])
+    head_logo, head_title, head_star = st.columns([1, 20, 2])
     with head_logo:
         company_logo(ticker, 44)
     with head_title:
         profile = growth_class(info, get_statements(ticker))
         badge = f" · {profile[1]}" if profile else ""
         st.subheader(f"{display_name(ticker)} ({ticker}){badge}")
+    with head_star:
+        list_star_controls(ticker)
     yield_note = metric_row(info, summary, df, score=(score, max_score))
     price = info.get("currentPrice") or info.get("regularMarketPrice")
     if price is None and not df.empty:
@@ -1403,8 +1393,7 @@ def view_gallery() -> None:
         if rows is None:
             with st.spinner("Chargement des fondamentaux..."):
                 rows = fundamentals_rows(tickers, zm)
-        show_table(rows, key_prefix="galerie", tickers=tickers,
-                   all_lists=lists)
+        show_table(rows, key_prefix="galerie")
         return
 
     shown = (tickers[(page - 1) * page_size: page * page_size]
@@ -1643,8 +1632,7 @@ def view_manage() -> None:
     with st.spinner("Chargement des fondamentaux..."):
         rows = fundamentals_rows(lists[chosen],
                                  zone_map(st.session_state.get("years")))
-    show_table(rows, key_prefix="gestion", tickers=lists[chosen],
-               all_lists=lists)
+    show_table(rows, key_prefix="gestion")
 
 
 GLOSSARY_SECTION_STYLES = {
