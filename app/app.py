@@ -1168,7 +1168,15 @@ def view_analysis(focus_ticker: str | None = None) -> None:
 def view_gallery() -> None:
     lists = load_lists()
     options = ["Toutes les valeurs"] + list(lists)
-    default_idx = options.index("Favoris") if "Favoris" in options else 0
+    favorites = [o for o in options[1:] if o in favorite_lists()]
+    if favorites:
+        default_idx = options.index(favorites[0])
+    elif "Favoris" in options:
+        default_idx = options.index("Favoris")
+    elif len(options) > 1:
+        default_idx = 1
+    else:
+        default_idx = 0
 
     years = st.session_state.get("years")
     with st.spinner("Calcul des zones de toutes les valeurs suivies..."):
@@ -1390,9 +1398,10 @@ def view_gallery() -> None:
         st.caption("🔎 " + filters_desc)
 
     if display_mode == "Tableau compact":
-        if rows is None:
-            with st.spinner("Chargement des fondamentaux..."):
-                rows = fundamentals_rows(tickers, zm)
+        shown_table = (tickers[(page - 1) * page_size: page * page_size]
+                       if pages > 1 else tickers)
+        with st.spinner("Chargement des fondamentaux..."):
+            rows = fundamentals_rows(shown_table, zm)
         show_table(rows, key_prefix="galerie")
         return
 

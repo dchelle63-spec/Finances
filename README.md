@@ -86,8 +86,12 @@ Quatre vues :
   marges, ROE, z-score).
 - **Galerie des listes** : tous les graphiques de la liste choisie côte
   à côte (listes stockées dans `data/lists.json`), plus l'option
-  **« Toutes les valeurs »** (univers entier suivi), filtres par zone,  tendance minimale, note minimale, profil de croissance et « décote
-  cohérente » (croissance EPS + rendement ≥ tendance prix).
+  **« Toutes les valeurs »** (univers entier suivi). La liste affichée
+  par défaut est la première liste **⭐ favorite** (sinon « Favoris »,
+  sinon la première liste) — jamais « Toutes les valeurs ». Le
+  **tableau compact est paginé** : seuls les fondamentaux de la page
+  affichée sont calculés. Filtres par zone, tendance minimale, note
+  minimale, profil de croissance et « décote cohérente » (croissance EPS + rendement ≥ tendance prix).
 - **Gestion des listes** : création, renommage, suppression et favori
   dans un popover « ⚙️ Gérer » ; ajout de valeurs par un multiselect
   avec recherche (à gauche), retrait par le multiselect des membres (à
