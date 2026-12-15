@@ -428,34 +428,52 @@ def apply_column_filters(rows: list[dict],
     return out
 
 
-def remove_member_clicked() -> None:
-    """Callback « ✖ » du tableau de gestion : retire la valeur de la liste."""
-    click = st.session_state.get("gest_del")
-    chosen = st.session_state.get("gest_chosen")
-    if not click or not chosen:
+def toggle_list_member(list_name: str, tickers: list[str],
+                       key: str) -> None:
+    """Callback « ⭐+ / ✖ » d'une colonne-liste : ajoute ou retire la
+    valeur de la liste."""
+    click = st.session_state.get(key)
+    if not click or not tickers:
         return
-    lists = load_lists()
     row = click["row"]
-    if chosen in lists and 0 <= row < len(lists[chosen]):
-        lists[chosen].pop(row)
-        save_lists(lists)
+    if not (0 <= row < len(tickers)):
+        return
+    ticker = tickers[row]
+    lists = load_lists()
+    members = lists.setdefault(list_name, [])
+    if ticker in members:
+        members.remove(ticker)
+    else:
+        members.append(ticker)
+    save_lists(lists)
 
 
 def show_table(rows: list[dict], key_prefix: str = "table",
-               allow_remove: bool = False) -> None:
+               tickers: list[str] | None = None,
+               all_lists: dict[str, list[str]] | None = None) -> None:
     df = pd.DataFrame(rows)
     st.caption("Cliquez sur un en-tête de colonne pour trier. "
                "L'icône ↗ à droite du nom ouvre l'analyse."
-               + (" Le bouton ✖ retire la valeur de la liste."
-                  if allow_remove else ""))
+               + (" Colonnes ⭐ : cliquez ⭐+ pour ajouter la valeur à la "
+                  "liste, ✖ pour la retirer."
+                  if all_lists and tickers else ""))
     config = {"Fiche": st.column_config.LinkColumn(
         "", display_text="↗", width="small",
         help="Ouvrir l'analyse dans un nouvel onglet")}
-    if allow_remove and "Retirer" in df.columns:
-        config["Retirer"] = st.column_config.ButtonColumn(
-            "", type="tertiary", key="gest_del",
-            on_click=remove_member_clicked,
-            help="Retirer la valeur de la liste")
+    if all_lists and tickers and len(tickers) == len(df):
+        membership = {t: {l for l, m in all_lists.items() if t in m}
+                      for t in tickers}
+        insert_at = list(df.columns).index("Fiche") + 1 \
+            if "Fiche" in df.columns else len(df.columns)
+        for i, list_name in enumerate(sorted(all_lists)):
+            key = f"listbtn_{key_prefix}_{i}"
+            cells = ["✖" if list_name in membership[t] else "⭐+"
+                     for t in tickers]
+            df.insert(insert_at + i, f"⭐ {list_name}", cells)
+            config[f"⭐ {list_name}"] = st.column_config.ButtonColumn(
+                list_name, type="tertiary", key=key,
+                on_click=toggle_list_member, args=(list_name, tickers, key),
+                help=f"Ajouter ⭐+ ou retirer ✖ de la liste « {list_name} »")
     st.dataframe(style_table(df), hide_index=True, column_config=config,
                  use_container_width=True, height=min(800, 40 * len(df) + 90))
 
@@ -1385,7 +1403,8 @@ def view_gallery() -> None:
         if rows is None:
             with st.spinner("Chargement des fondamentaux..."):
                 rows = fundamentals_rows(tickers, zm)
-        show_table(rows, key_prefix="galerie")
+        show_table(rows, key_prefix="galerie", tickers=tickers,
+                   all_lists=lists)
         return
 
     shown = (tickers[(page - 1) * page_size: page * page_size]
@@ -1461,8 +1480,7 @@ def fiche_url(ticker: str) -> str:
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
-def fundamentals_rows(tickers: list[str], zm: dict,
-                      removable: bool = False) -> list[dict]:
+def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
     """Lignes de fondamentaux pour un tableau (mise en cache 30 min)."""
     rows = []
     for t in tickers:
@@ -1496,7 +1514,6 @@ def fundamentals_rows(tickers: list[str], zm: dict,
         rows.append({
             "Valeur": f"{display_name(t)} ({t})",
             "Fiche": fiche_url(t),
-            **({"Retirer": "✖"} if removable else {}),
             "Profil": profile[1] if profile else "—",
             "Score": f"{score}/{max_score}",
             "Cours (€)": round(price, 2) if price else float("nan"),
@@ -1625,9 +1642,9 @@ def view_manage() -> None:
         return
     with st.spinner("Chargement des fondamentaux..."):
         rows = fundamentals_rows(lists[chosen],
-                                 zone_map(st.session_state.get("years")),
-                                 removable=True)
-    show_table(rows, key_prefix="gestion", allow_remove=True)
+                                 zone_map(st.session_state.get("years")))
+    show_table(rows, key_prefix="gestion", tickers=lists[chosen],
+               all_lists=lists)
 
 
 GLOSSARY_SECTION_STYLES = {
