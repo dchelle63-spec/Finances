@@ -1245,7 +1245,6 @@ def view_gallery() -> None:
                                unsafe_allow_html=True)
         if i + cols_per_row < len(tickers):
             st.write("")
-            st.divider()
 
 
 def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
@@ -1346,6 +1345,24 @@ def view_manage() -> None:
     show_table(lists[chosen], zone_map(st.session_state.get("years")),
                key_prefix="gestion")
 
+
+GLOSSARY_SECTION_STYLES = {
+    "Canal & zones": ("🛰️", "#2563eb"),
+    "Valorisation & dividende": ("💰", "#1e8449"),
+    "Qualité financière": ("🏭", "#b9770e"),
+    "Croissance & signaux": ("🌱", "#7d3c98"),
+}
+
+GLOSSARY_TERM_ICONS = {
+    "Canal de régression": "📉", "Bandes ±1σ / ±2σ": "📐", "Z-score": "🎯",
+    "Zones": "🗺️", "Fenêtre Max": "🗓️", "Bêta": "🌊", "P/E": "💹",
+    "EPS / BNA": "🧮", "Rendement": "💵", "Rend vs moy5 (pts)": "📊",
+    "Payout %": "✂️", "Dividende couvert par FCF": "🏦", "Dette/FP": "⚖️",
+    "Marge op. %": "🏭", "ROE": "🏆", "Score qualité (X/N)": "⭐",
+    "Croissance CA / bénéfices": "📈", "Profils 🚀 📈 🐢": "🏅",
+    "Cohérence décote": "⚖️", "Consensus / Potentiel %": "🧑‍💼",
+    "Var. 52 semaines / écart au plus haut": "📆",
+}
 
 GLOSSARY = [
     ("Canal & zones", [
@@ -1464,12 +1481,18 @@ def view_settings() -> None:
         st.caption("Définitions des indicateurs affichés dans l'application. "
                    "Les seuils chiffrés cités sont ceux des réglages par défaut.")
         for section, entries in GLOSSARY:
-            st.markdown(f"**{section}**")
+            icon, color = GLOSSARY_SECTION_STYLES.get(section, ("📖", "#1a1a2e"))
+            st.markdown(f"<div style='font-weight:700;font-size:1.02rem;"
+                        f"color:{color};margin-top:0.35rem'>{icon} {section}</div>",
+                        unsafe_allow_html=True)
             for term, definition in entries:
-                st.markdown(f"- **{term}** — {definition}")
+                term_icon = GLOSSARY_TERM_ICONS.get(term, "•")
+                st.markdown(f"- {term_icon} <span style='color:{color};"
+                            f"font-weight:600'>{term}</span> — {definition}",
+                            unsafe_allow_html=True)
 
     with tab_zones:
-        st.markdown("**Seuils des zones**")
+        st.markdown(":blue[**🎚️ Seuils des zones**]")
         st.caption("Les seuils σ classent la position actuelle du cours par rapport à la "
                    "régression : zone colorée, compteurs, listes automatiques et filtres.")
         col1, col2 = st.columns(2)
@@ -1479,14 +1502,14 @@ def view_settings() -> None:
         s["extreme_sigma"] = col2.number_input("Seuil zone extrême (±σ)", min_value=1.0,
                                                max_value=4.0, step=0.1,
                                                value=float(s["extreme_sigma"]))
-        st.markdown("**Couleurs des zones**")
+        st.markdown(":blue[**🎨 Couleurs des zones**]")
         with st.container(border=True):
             cols = st.columns(6)
             for i, key in enumerate(ZONE_LABELS):
                 s["colors"][key] = cols[i].color_picker(
                     ZONE_LABELS[key], s["colors"].get(key, "#888888"),
                     key=f"color_{key}")
-        st.markdown("**Profils de croissance**")
+        st.markdown(":blue[**🚀 Profils de croissance**]")
         st.caption("Classement selon la croissance annuelle du bénéfice par "
                    "action (BPA) : médiane des ~3 derniers exercices (états "
                    "financiers), sinon dernier exercice (Yahoo) — à distinguer "
@@ -1511,7 +1534,7 @@ def view_settings() -> None:
                                              key="rule_mid")
             cr["bad"] = cols[2].color_picker("Mauvaise valeur", cr.get("bad", "#e74c3c"),
                                              key="rule_bad")
-        st.markdown("**Seuils** — « bon » = bonne valeur (vert), "
+        st.markdown(":blue[**🔔 Seuils**] — « bon » = bonne valeur (vert), "
                     "« mauvais » = préoccupante (rouge), entre les deux : jaune. "
                     "Pour P/E, Dette/FP et Bêta, « bon » est un maximum (≤) ; "
                     "pour les autres, un minimum (≥).")
@@ -1586,7 +1609,23 @@ def view_settings() -> None:
         st.rerun()
 
 
+def inject_css() -> None:
+    """Compactage global : barre supérieure masquée, largeur plafonnée,
+    espacements verticaux réduits."""
+    st.markdown(
+        "<style>"
+        "[data-testid='stHeader'] {display: none;}"
+        ".block-container {padding-top: 0.7rem; padding-bottom: 1.2rem;"
+        " max-width: 1150px;}"
+        "[data-testid='stVerticalBlock'] {gap: 0.45rem;}"
+        "[data-testid='stExpander'] {margin-top: 0.1rem; margin-bottom: 0.1rem;}"
+        "[data-testid='stDataFrame'] {margin-top: 0.1rem;}"
+        "[data-testid='stTabs'] [data-baseweb='tab'] {padding: 4px 10px;}"
+        "</style>", unsafe_allow_html=True)
+
+
 def main() -> None:
+    inject_css()
     st.sidebar.title("Screener PEA / PEA-PME")
     st.sidebar.caption(f"{len(all_ticker_names())} valeurs suivies")
     if st.sidebar.button("🔄 Actualiser les données", use_container_width=True):
