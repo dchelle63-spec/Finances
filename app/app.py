@@ -788,12 +788,14 @@ def fcf_quality(qh: pd.DataFrame | None, info: dict) -> dict:
     """FCF / résultat net et couverture du dividende (dernier exercice)."""
     out = {"fcf_ratio": None, "coverage": None, "payout": None}
     if qh is not None and not qh.empty:
-        last = qh.iloc[-1]
-        ni, fcf, div = last.get("Résultat net (M€)"), last.get("FCF (M€)"), \
-            last.get("Dividendes (M€)")
-        if pd.notna(ni) and pd.notna(fcf) and ni > 0:
+        def last_val(col: str) -> float | None:
+            s = qh[col].dropna()
+            return float(s.iloc[-1]) if not s.empty else None
+        ni, fcf, div = (last_val("Résultat net (M€)"),
+                        last_val("FCF (M€)"), last_val("Dividendes (M€)"))
+        if ni is not None and fcf is not None and ni > 0:
             out["fcf_ratio"] = fcf / ni
-        if pd.notna(div) and pd.notna(ni) and div > 0:
+        if div is not None and ni is not None and div > 0 and ni > 0:
             out["coverage"] = ni / div
     if out["coverage"] is None and info.get("payoutRatio"):
         pr = info["payoutRatio"]
@@ -833,23 +835,36 @@ def value_trap_risk(ticker: str, info: dict) -> tuple[str, str, list[str]]:
         elif soft:
             details.append(f"⚠️ {desc} — léger tassement")
             warn += 1
+        elif diff > 0 if higher_better else diff < 0:
+            details.append(f"✅ {desc} — en amélioration")
         else:
-            details.append(f"✅ {desc} — stable ou en amélioration")
+            details.append(f"✅ {desc} — stable")
 
     trend("Marge op. %", -2, -1, True, "pts")
     trend("ROE %", -5, -2.5, True, "pts")
     eps = qh["EPS"].dropna()
-    if len(eps) >= 2 and eps.iloc[0]:
-        chg = float(eps.iloc[-1] / eps.iloc[0] - 1)
-        desc = f"EPS : {eps.iloc[0]:.2f} → {eps.iloc[-1]:.2f} ({span})"
-        if chg <= -0.2:
-            details.append(f"🔴 {desc} — recul marqué")
-            bad += 1
-        elif chg <= -0.1:
-            details.append(f"⚠️ {desc} — recul modéré")
-            warn += 1
-        else:
-            details.append(f"✅ {desc} — stable ou en hausse")
+    if len(eps) >= 2:
+        first, last = float(eps.iloc[0]), float(eps.iloc[-1])
+        desc = f"EPS : {first:.2f} → {last:.2f} ({span})"
+        if first > 0:
+            chg = last / first - 1
+            if chg <= -0.2:
+                details.append(f"🔴 {desc} — recul marqué")
+                bad += 1
+            elif chg <= -0.1:
+                details.append(f"⚠️ {desc} — recul modéré")
+                warn += 1
+            else:
+                details.append(f"✅ {desc} — stable ou en hausse")
+        elif first < 0 < last:
+            details.append(f"✅ {desc} — retour aux bénéfices")
+        elif first < 0 and last < 0:
+            if last < first:
+                details.append(f"🔴 {desc} — pertes creusées")
+                bad += 1
+            else:
+                details.append(f"⚠️ {desc} — pertes en réduction")
+                warn += 1
     de = qh["Dette/FP %"].dropna()
     if len(de) >= 2:
         diff = float(de.iloc[-1] - de.iloc[0])
@@ -860,8 +875,12 @@ def value_trap_risk(ticker: str, info: dict) -> tuple[str, str, list[str]]:
         elif diff >= 20:
             details.append(f"⚠️ {desc} — endettement en hausse")
             warn += 1
+        elif diff > 5:
+            details.append(f"⚠️ {desc} — hausse contenue, à surveiller")
+        elif diff < 0:
+            details.append(f"✅ {desc} — endettement en baisse")
         else:
-            details.append(f"✅ {desc} — endettement stable ou en baisse")
+            details.append(f"✅ {desc} — stable")
     fcf_s = qh["FCF (M€)"].dropna()
     ni_s = qh["Résultat net (M€)"].dropna()
     if not fcf_s.empty:
@@ -1400,8 +1419,8 @@ def view_analysis(focus_ticker: str | None = None) -> None:
             st.plotly_chart(quality_figure(qh), use_container_width=True,
                             height=300, theme=None)
             st.caption(f"Historique disponible : {qh.index[0]:%Y} à "
-                       f"{qh.index[-1]:%Y} (Yahoo ne fournit que ~4 "
-                       "exercices annuels).")
+                       f"{qh.index[-1]:%Y} (Yahoo ne fournit que les ~4-5 "
+                       "derniers exercices annuels).")
         for d in vt_details:
             st.markdown(f"- {d}")
     with st.expander("🏢 Entreprise & données clés"):
