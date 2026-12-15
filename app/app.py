@@ -73,6 +73,8 @@ def load_lists() -> dict[str, list[str]]:
         lists[name] = existing + [t for t in tickers if t not in existing]
     if not lists:
         lists = {"Favoris": ["AI.PA", "EDEN.PA", "TE.PA"]}
+    for name in load_settings().get("deleted_lists", []):
+        lists.pop(name, None)
     return lists
 
 
@@ -291,6 +293,19 @@ def style_table(df: pd.DataFrame):
                                        and not pd.isna(v) and v > 0 else
                                        f"color: {colors['bad']}" if v is not None
                                        and not pd.isna(v) else "color: #555555"))
+    if "Jour %" in df:
+        colors = load_settings()["colors_rules"]
+
+        def day_color(v):
+            if v is None or pd.isna(v):
+                return "color: #555555"
+            if v > 0:
+                return f"color: {colors['good']}"
+            if v < 0:
+                return f"color: {colors['bad']}"
+            return "color: #e67e22"
+
+        styler = _style_map(styler, "Jour %", day_color)
     if "Consensus" in df:
         cmap = load_settings()["colors_consensus"]
         fr_to_key = {v: k for k, v in REC_FR.items()}
@@ -320,7 +335,7 @@ def _style_map(styler, subset, func):
 
 
 TABLE_FORMATTERS = {
-    "Cours (€)": "{:.2f}", "P/E": "{:.1f}", "Rendement %": "{:.1f} %",
+    "Cours (€)": "{:.2f}", "Jour %": "{:+.2f} %", "P/E": "{:.1f}", "Rendement %": "{:.1f} %",
     "Rend vs moy5 (pts)": "{:+.1f}", "Payout %": "{:.0f} %", "Dette/FP": "{:.0f}", "Marge op. %": "{:.1f} %",
     "ROE %": "{:.1f} %", "Croissance CA %": "{:.1f} %",
     "Croissance bénéf. %": "{:.1f} %", "Bêta": "{:.2f}", "Z-score": "{:+.2f}",
@@ -341,7 +356,8 @@ def _fmt_cell(spec: str):
     return fmt
 
 
-COLUMN_FILTERS = ["Valeur", "Profil", "Score", "Cours (€)", "P/E",
+COLUMN_FILTERS = ["Valeur", "Profil", "Score", "Cours (€)", "Jour %",
+                  "P/E",
                   "Rendement %", "Rend vs moy5 (pts)", "Payout %", "Dette/FP",
                   "Marge op. %", "ROE %", "Croissance CA %",
                   "Croissance bénéf. %", "Bêta", "Z-score", "Zone",
@@ -1141,9 +1157,9 @@ def view_gallery() -> None:
     with hfav:
         pick = st.selectbox("⭐ Favori (application immédiate)",
                             ["—"] + list(presets), key="gal_preset_pick",
-                            label_visibility="collapsed",
                             on_change=apply_filter_preset, args=(presets,))
     with hdel:
+        st.markdown("&nbsp;", unsafe_allow_html=True)
         if pick != "—" and st.button("🗑️", use_container_width=True,
                                      help=f"Effacer le favori « {pick} »"):
             settings = load_settings()
@@ -1153,9 +1169,9 @@ def view_gallery() -> None:
             st.rerun()
     with hname:
         preset_name = st.text_input("Nouveau favori", key="gal_preset_name",
-                                    label_visibility="collapsed",
                                     placeholder="Nom du nouveau favori…")
     with hsave:
+        st.markdown("&nbsp;", unsafe_allow_html=True)
         if st.button("💾", use_container_width=True,
                      help="Sauver les filtres actuels (y compris les colonnes) "
                           "comme favori") and preset_name.strip():
@@ -1424,10 +1440,16 @@ def fundamentals_rows(tickers: list[str], zm: dict,
         profile = growth_class(info, get_statements(t))
         e = zm.get(t, {})
         price = info.get("currentPrice") or info.get("regularMarketPrice")
-        if price is None:
+        day_chg = info.get("regularMarketChangePercent")
+        if price is None or day_chg is None:
             chan = get_channel(t, None)
             if chan is not None and not chan.empty:
-                price = float(chan["close"].iloc[-1])
+                if price is None:
+                    price = float(chan["close"].iloc[-1])
+                if day_chg is None and len(chan) >= 2:
+                    prev = float(chan["close"].iloc[-2])
+                    if prev:
+                        day_chg = (float(chan["close"].iloc[-1]) / prev - 1) * 100
         rev = info.get("revenueGrowth")
         earn = info.get("earningsGrowth")
         div_yield = dividend_yield_fraction(info)
@@ -1448,6 +1470,8 @@ def fundamentals_rows(tickers: list[str], zm: dict,
             "Profil": profile[1] if profile else "—",
             "Score": f"{score}/{max_score}",
             "Cours (€)": round(price, 2) if price else float("nan"),
+            "Jour %": (round(day_chg, 2)
+                       if day_chg is not None else float("nan")),
             "P/E": r("trailingPE"),
             "Rendement %": (round(div_yield * 100, 1)
                             if div_yield is not None else float("nan")),
@@ -1512,6 +1536,10 @@ def view_manage() -> None:
                 and create_name.strip() and create_name.strip() not in lists:
             lists[create_name.strip()] = []
             save_lists(lists)
+            settings = load_settings()
+            if create_name.strip() in settings.get("deleted_lists", []):
+                settings["deleted_lists"].remove(create_name.strip())
+                save_settings(settings)
             st.rerun()
         st.markdown("**Renommer / supprimer**")
         new_name = st.text_input("Nouveau nom", label_visibility="collapsed",
@@ -1522,6 +1550,11 @@ def view_manage() -> None:
                 and new_name.strip():
             lists[new_name.strip()] = lists.pop(chosen)
             save_lists(lists)
+            settings = load_settings()
+            deleted = settings.setdefault("deleted_lists", [])
+            if chosen not in deleted:
+                deleted.append(chosen)
+            save_settings(settings)
             for key in ("gest_chosen", f"gest_fav_{chosen}",
                         f"gest_add_{chosen}"):
                 st.session_state.pop(key, None)
@@ -1529,6 +1562,11 @@ def view_manage() -> None:
         if cdel.button("🗑️ Supprimer", use_container_width=True):
             del lists[chosen]
             save_lists(lists)
+            settings = load_settings()
+            deleted = settings.setdefault("deleted_lists", [])
+            if chosen not in deleted:
+                deleted.append(chosen)
+            save_settings(settings)
             for key in ("gest_chosen", f"gest_fav_{chosen}",
                         f"gest_add_{chosen}"):
                 st.session_state.pop(key, None)

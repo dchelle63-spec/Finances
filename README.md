@@ -184,6 +184,12 @@ Autres fonctionnalités :
   des listes, un bouton « ✖ » à droite de la désignation retire la
   valeur de la liste. Les pourcentages (rendement, marges,
   ROE, payout) sont affichés avec une décimale et le signe %.
+- **Tableaux** : colonne « Jour % » (variation du cours du jour, en
+  vert/rouge/orange comme les graphiques) juste après « Cours (€) » ;
+  filtrable. Les listes intégrées importées (PEA, PEA-PME…) peuvent
+  être supprimées : elles sont mémorisées dans
+  `deleted_lists` (settings) et ne sont pas recréées par l'import ;
+  les recréer avec le même nom les restaure.
 - **Galerie** : « Vignettes par ligne » est affiché à droite du choix
   Graphiques / Tableau compact et n'apparaît qu'en mode graphiques.
 
