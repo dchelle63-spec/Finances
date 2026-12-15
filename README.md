@@ -90,8 +90,10 @@ Quatre vues :
   cohérente » (croissance EPS + rendement ≥ tendance prix), et
   **listes automatiques** par zone (Décote extrême, Décote, Surcote,
   Surcote extrême) calculées sur toutes les valeurs suivies.
-- **Gestion des listes** : création, renommage, suppression de listes,
-  édition des membres, et tableau des fondamentaux (cours, P/E,
+- **Gestion des listes** : création, renommage, suppression et favori
+  dans un popover « ⚙️ Gérer » ; ajout de valeurs par un multiselect
+  avec recherche (à gauche), retrait par le multiselect des membres (à
+  droite), et tableau des fondamentaux (cours, P/E,
   rendement, dette/FP, marges, ROE, croissances CA et bénéfices, bêta,
   z-score, zone, tendance) triable par colonne.
 - **Réglages** : seuils σ des zones (forte, extrême), couleurs de chaque
@@ -143,10 +145,15 @@ Autres fonctionnalités :
 - **Recherche restreinte à une liste** : la vue analyse permet de
   limiter la recherche aux valeurs d'une liste choisie.
 - **Filtres de galerie** regroupés dans un expander repliable en haut de
-  page (le compteur « N filtre(s) actif(s) » figure dans la ligne de
-  synthèse) ; au-dessus des graphiques, une ligne décrit les filtres
-  actifs (ex. « Zone : décote forte · Tendance ≥ 5 %/an »). Les listes
-  peuvent être marquées **⭐ favorites** (gestion des listes et galerie).
+  page : filtres principaux (zone, tendance min., note min., profil,
+  décote cohérente), filtres par colonne du tableau (texte « contient »
+  ; numériques `>`, `>=`, `<`, `<=`, `=`) et favoris de filtres — le
+  choix dans le selectbox « ⭐ Favori » applique le favori immédiatement,
+  un champ + bouton permet de sauver les filtres courants, un bouton
+  « ↺ Tout effacer » réinitialise. Au-dessus des graphiques, une ligne
+  décrit les filtres actifs (ex. « Zone : décote forte · P/E < 15 »).
+  Les listes peuvent être marquées **⭐ favorites** (gestion des listes
+  et galerie).
 - **Historique du P/E** (expander en vue analyse) : P/E reconstitué à
   partir des EPS annuels, source EODHD (~15 exercices) si importée, sinon
   Yahoo (~4 exercices), avec médiane et P/E actuel.
