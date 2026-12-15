@@ -49,12 +49,35 @@ def load_watchlists() -> dict[str, list[dict]]:
 
 
 @st.cache_data(ttl=600, show_spinner=False)
-def all_ticker_names() -> dict[str, str]:
-    """Univers config + toutes les valeurs des watchlists importées."""
+def load_extra_universe() -> dict:
+    """Candidats PEA (Euronext Paris ≥ cap min.) générés par
+    scripts/fetch_pea_universe.py -> data/universe_extra.json."""
+    path = DATA_DIR / "universe_extra.json"
+    if path.exists():
+        try:
+            return json.loads(path.read_text())
+        except (json.JSONDecodeError, OSError):
+            return {}
+    return {}
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def followed_ticker_names() -> dict[str, str]:
+    """Valeurs réellement suivies : config + watchlists importées."""
     names = {t: m["name"] for t, m in UNIVERSE.items()}
     for entries in load_watchlists().values():
         for e in entries:
             names[e["ticker"]] = e["name"]
+    return names
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def all_ticker_names() -> dict[str, str]:
+    """Univers suivi + candidats PEA si l'option est activée."""
+    names = dict(followed_ticker_names())
+    if load_settings().get("include_candidates"):
+        for t, m in load_extra_universe().get("tickers", {}).items():
+            names.setdefault(t, m.get("name", t))
     return names
 
 
@@ -555,9 +578,10 @@ def growth_class(info: dict, statements: dict | None = None) -> tuple[str, str] 
 
 @st.cache_data(ttl=21600, show_spinner=False)
 def zone_map(years) -> dict:
-    """Zone, z-score et tendance de toutes les valeurs suivies (6 h)."""
+    """Zone, z-score et tendance des valeurs suivies (6 h) ; les
+    candidats PEA (non suivis) n'y entrent pas."""
     out: dict[str, dict] = {}
-    for t in all_ticker_names():
+    for t in followed_ticker_names():
         df = get_channel(t, years)
         if df is None or df.empty:
             continue
@@ -1186,6 +1210,12 @@ def view_gallery() -> None:
             st.rerun()
     if chosen == "Toutes les valeurs":
         tickers = sorted(all_ticker_names())
+        if (load_settings().get("include_candidates")
+                and load_extra_universe().get("tickers")):
+            st.caption("Univers suivi **+ candidats PEA** (Euronext Paris "
+                       "≥ 50 M€). Les candidats n'ont pas de zone ni de "
+                       "tendance calculée : ils n'apparaissent que sans "
+                       "filtre de zone / tendance / cohérence.")
     else:
         tickers = list(lists[chosen])
     with st.expander("🔎 Filtres", expanded=False):
@@ -1276,13 +1306,16 @@ def view_gallery() -> None:
         e = zm.get(t)
         if e:
             counts[e["zone"]] = counts.get(e["zone"], 0) + 1
-    n = sum(counts.values())
+    n = len(tickers)
+    n_cand = sum(1 for t in tickers if t not in zm)
     discount = counts.get("discount", 0) + counts.get("strong_discount", 0) + counts.get("extreme_low", 0)
     premium = counts.get("premium", 0) + counts.get("strong_premium", 0) + counts.get("extreme_high", 0)
     summary_line = (f"**{chosen}** — {n} valeurs · "
                     f":green[Décote : {discount}] (dont {counts.get('extreme_low', 0)} extrême) · "
                     f":yellow[Surcote : {premium}] (dont {counts.get('extreme_high', 0)} extrême) · "
                     f"fenêtre : {st.session_state.get('years_label', 'Max')}")
+    if n_cand:
+        summary_line += f" · :gray[{n_cand} candidat(s) PEA non suivi(s)]"
     if n_active:
         summary_line += f" · **{n_active} filtre(s) actif(s)**"
     if not tickers:
@@ -1853,6 +1886,29 @@ def view_settings() -> None:
                 for t, status in results:
                     if not status.startswith("OK"):
                         st.caption(f"{t} : {status}")
+
+        st.markdown("---")
+        st.caption("Candidats PEA : univers élargi « actions Euronext Paris "
+                   "≥ 50 M€ de capitalisation », récupéré via le screener "
+                   "Yahoo (aucun abonnement). Générer / rafraîchir le fichier : "
+                   "`python scripts/fetch_pea_universe.py`")
+        extra = load_extra_universe()
+        n_extra = len(extra.get("tickers", {}))
+        fetched = extra.get("fetched_at", "")
+        if n_extra:
+            st.caption(f"**{n_extra} candidat(s)** dans "
+                       f"`data/universe_extra.json`"
+                       + (f" (récupéré le {fetched[:10]})." if fetched else "."))
+        else:
+            st.caption("Aucun fichier de candidats — lancez d'abord le script.")
+        s["include_candidates"] = st.checkbox(
+            "Inclure les candidats PEA dans « Toutes les valeurs », la "
+            "gestion et la recherche",
+            value=s.get("include_candidates", False),
+            help="Les candidats ne sont pas « suivis » : pas de zone ni de "
+                 "tendance calculée tant qu'ils ne sont pas ajoutés à une "
+                 "liste ; les historiques se téléchargent à la demande, "
+                 "page affichée par page.")
 
     if st.button("💾 Enregistrer les réglages"):
         save_settings(s)

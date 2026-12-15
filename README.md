@@ -86,8 +86,7 @@ Quatre vues :
   marges, ROE, z-score).
 - **Galerie des listes** : tous les graphiques de la liste choisie côte
   à côte (listes stockées dans `data/lists.json`), plus l'option
-  **« Toutes les valeurs »** (univers entier suivi), filtres par zone,
-  tendance minimale, note minimale, profil de croissance et « décote
+  **« Toutes les valeurs »** (univers entier suivi), filtres par zone,  tendance minimale, note minimale, profil de croissance et « décote
   cohérente » (croissance EPS + rendement ≥ tendance prix).
 - **Gestion des listes** : création, renommage, suppression et favori
   dans un popover « ⚙️ Gérer » ; ajout de valeurs par un multiselect
@@ -191,6 +190,13 @@ Autres fonctionnalités :
   les recréer avec le même nom les restaure.
 - **Galerie** : « Vignettes par ligne » est affiché à droite du choix
   Graphiques / Tableau compact et n'apparaît qu'en mode graphiques.
+- **Candidats PEA** : univers élargi « actions Euronext Paris ≥ 50 M€
+  de capitalisation » généré par `scripts/fetch_pea_universe.py` (screener
+  Yahoo, aucun abonnement) dans `data/universe_extra.json` ; activable
+  dans Réglages → Sources de données (« Inclure les candidats PEA »).
+  Les candidats ne sont pas suivis (pas de zone ni de tendance) tant
+  qu'ils ne sont pas ajoutés à une liste ; les graphiques se chargent
+  à la demande, page par page.
 
 Le **logo officiel** des sociétés est recherché via Clearbit (à partir du
 site officiel connu de Yahoo) et mis en cache dans `data/logos/` ; s'il
