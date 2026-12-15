@@ -388,14 +388,34 @@ def apply_column_filters(rows: list[dict],
     return out
 
 
-def show_table(rows: list[dict], key_prefix: str = "table") -> None:
+def remove_member_clicked() -> None:
+    """Callback « ✖ » du tableau de gestion : retire la valeur de la liste."""
+    click = st.session_state.get("gest_del")
+    chosen = st.session_state.get("gest_chosen")
+    if not click or not chosen:
+        return
+    lists = load_lists()
+    row = click["row"]
+    if chosen in lists and 0 <= row < len(lists[chosen]):
+        lists[chosen].pop(row)
+        save_lists(lists)
+
+
+def show_table(rows: list[dict], key_prefix: str = "table",
+               allow_remove: bool = False) -> None:
     df = pd.DataFrame(rows)
-    st.caption("Cliquez sur un en-tête de colonne pour trier. "
-               "Colonne « Fiche » : ↗ ouvre l'analyse.")
-    st.dataframe(style_table(df), hide_index=True,
-                 column_config={"Fiche": st.column_config.LinkColumn(
-                     "Fiche", display_text="↗",
-                     help="Ouvrir l'analyse dans un nouvel onglet")},
+    st.caption("Cliquez sur un en-tête de colonne pour trier. Le nom de la "
+               "valeur est cliquable (ouvre l'analyse)."
+               + (" Le bouton ✖ retire la valeur de la liste."
+                  if allow_remove else ""))
+    config = {"Valeur": st.column_config.MarkdownColumn(
+        "Valeur", help="Cliquer sur le nom pour ouvrir l'analyse")}
+    if allow_remove and "Retirer" in df.columns:
+        config["Retirer"] = st.column_config.ButtonColumn(
+            "", type="tertiary", key="gest_del",
+            on_click=remove_member_clicked,
+            help="Retirer la valeur de la liste")
+    st.dataframe(style_table(df), hide_index=True, column_config=config,
                  use_container_width=True, height=min(800, 40 * len(df) + 60))
 
 
@@ -431,11 +451,15 @@ GROWTH_LABELS = {
 
 def apply_filter_preset(presets: dict) -> None:
     """Callback du selectbox « ⭐ Favori » : applique le favori choisi
-    avant l'instanciation des widgets (sinon Streamlit refuse)."""
+    (filtres principaux + filtres de colonnes) avant l'instanciation
+    des widgets (sinon Streamlit refuse)."""
     pick = st.session_state.get("gal_preset_pick")
-    if pick in presets:
-        for key, value in presets[pick].items():
-            st.session_state[key] = value
+    if pick not in presets:
+        return
+    for field in COLUMN_FILTERS:
+        st.session_state.pop(f"galcol_{field}", None)
+    for key, value in presets[pick].items():
+        st.session_state[key] = value
 
 
 def add_members(list_name: str, by_label: dict[str, str]) -> None:
@@ -1120,69 +1144,77 @@ def view_gallery() -> None:
     else:
         tickers = list(lists[chosen])
     presets = load_settings().get("filter_presets", {}).get("galerie", {})
-    with st.expander("🔎 Filtres de la galerie", expanded=False):
-        f0, f0b = st.columns([6, 1])
-        f0.caption("Texte « contient » ; numériques : >, >=, <, <=, = "
-                   "(ex. « >15 »).")
-        if f0b.button("↺ Tout effacer", use_container_width=True):
-            for key in ("gal_zones", "gal_trend", "gal_growth",
-                        "gal_score", "gal_coherent", "gal_preset_pick"):
-                st.session_state.pop(key, None)
-            for field in COLUMN_FILTERS:
-                st.session_state.pop(f"galcol_{field}", None)
-            st.rerun()
-        f1, f2, f3, f4 = st.columns(4)
-        selected_zones = f1.multiselect("Zone", list(ZONE_LABELS),
-                                        format_func=lambda k: ZONE_LABELS[k],
-                                        key="gal_zones")
-        min_trend = f2.number_input("Tendance min. (%/an)", -50.0, 50.0,
-                                    float(st.session_state.get("gal_trend", -50.0)),
-                                    1.0, key="gal_trend")
-        selected_growth = f3.multiselect("Profil de croissance",
-                                         list(GROWTH_LABELS),
-                                         format_func=lambda k: GROWTH_LABELS[k],
-                                         key="gal_growth")
-        min_score = f4.selectbox(
-            "Note min.", list(range(0, 10)),
-            format_func=lambda v: "—" if v == 0 else f"≥ {v} ★", key="gal_score")
-        f5, f6, f7, f8, f9 = st.columns([1.1, 1.3, 1.6, 1.6, 1])
-        coherent_only = f5.checkbox(
-            "Décote cohérente", key="gal_coherent",
-            help="Ne garder que les valeurs dont la croissance EPS médiane + "
-                 "le rendement suivent la tendance prix du canal "
-                 "(écart ≥ −2 pts) ; peut être long au premier calcul.")
-        pick = f6.selectbox("⭐ Favori (choix = application immédiate)",
+    fexp, ffav = st.columns([4.2, 2.3])
+    with fexp:
+        with st.expander("🔎 Filtres de la galerie", expanded=False):
+            f0, f0b = st.columns([6, 1])
+            f0.caption("Texte « contient » ; numériques : >, >=, <, <=, = "
+                       "(ex. « >15 »).")
+            if f0b.button("↺ Tout effacer", use_container_width=True):
+                for key in ("gal_zones", "gal_trend", "gal_growth",
+                            "gal_score", "gal_coherent"):
+                    st.session_state.pop(key, None)
+                for field in COLUMN_FILTERS:
+                    st.session_state.pop(f"galcol_{field}", None)
+                st.rerun()
+            f1, f2, f3, f4 = st.columns(4)
+            selected_zones = f1.multiselect("Zone", list(ZONE_LABELS),
+                                            format_func=lambda k: ZONE_LABELS[k],
+                                            key="gal_zones")
+            min_trend = f2.number_input("Tendance min. (%/an)", -50.0, 50.0,
+                                        float(st.session_state.get("gal_trend", -50.0)),
+                                        1.0, key="gal_trend")
+            selected_growth = f3.multiselect("Profil de croissance",
+                                             list(GROWTH_LABELS),
+                                             format_func=lambda k: GROWTH_LABELS[k],
+                                             key="gal_growth")
+            min_score = f4.selectbox(
+                "Note min.", list(range(0, 10)),
+                format_func=lambda v: "—" if v == 0 else f"≥ {v} ★", key="gal_score")
+            coherent_only = st.checkbox(
+                "Décote cohérente", key="gal_coherent",
+                help="Ne garder que les valeurs dont la croissance EPS médiane + "
+                     "le rendement suivent la tendance prix du canal "
+                     "(écart ≥ −2 pts) ; peut être long au premier calcul.")
+            st.caption("Colonnes du tableau :")
+            grid = st.columns(4)
+            for i, field in enumerate(COLUMN_FILTERS):
+                with grid[i % 4]:
+                    if field in CATEGORICAL_TABLE_COLS:
+                        st.selectbox(field, ["(tous)"] + list(ZONE_LABELS.values()),
+                                     key=f"galcol_{field}")
+                    else:
+                        st.text_input(field, key=f"galcol_{field}")
+    with ffav:
+        st.caption("⭐ **Favoris de filtres** (filtres + colonnes)")
+        pick = st.selectbox("Charger un favori (application immédiate)",
                             ["—"] + list(presets), key="gal_preset_pick",
                             on_change=apply_filter_preset, args=(presets,))
-        preset_name = f7.text_input("Nom du nouveau favori",
+        preset_name = st.text_input("Nom du nouveau favori",
                                     key="gal_preset_name",
+                                    label_visibility="collapsed",
                                     placeholder="Nom du nouveau favori…")
-        if f8.button("💾 Sauver le favori", use_container_width=True) \
+        savc, delc = st.columns(2)
+        if savc.button("💾 Sauver", use_container_width=True) \
                 and preset_name.strip():
+            preset = {"gal_zones": selected_zones, "gal_trend": min_trend,
+                      "gal_growth": selected_growth, "gal_score": min_score,
+                      "gal_coherent": coherent_only}
+            for field in COLUMN_FILTERS:
+                key = f"galcol_{field}"
+                default = "(tous)" if field in CATEGORICAL_TABLE_COLS else ""
+                preset[key] = st.session_state.get(key, default)
             settings = load_settings()
             settings.setdefault("filter_presets", {}).setdefault(
-                "galerie", {})[preset_name.strip()] = {
-                "gal_zones": selected_zones, "gal_trend": min_trend,
-                "gal_growth": selected_growth, "gal_score": min_score,
-                "gal_coherent": coherent_only}
+                "galerie", {})[preset_name.strip()] = preset
             save_settings(settings)
             st.rerun()
-        if pick != "—" and f9.button("🗑️", use_container_width=True,
-                                     help=f"Effacer le favori « {pick} »"):
+        if pick != "—" and delc.button("🗑️ Effacer", use_container_width=True):
             settings = load_settings()
             del settings["filter_presets"]["galerie"][pick]
             save_settings(settings)
             st.session_state.pop("gal_preset_pick", None)
             st.rerun()
-        st.caption("Colonnes du tableau :")
-        grid = st.columns(4)
-        for i, field in enumerate(COLUMN_FILTERS):
-            with grid[i % 4]:
-                if field in CATEGORICAL_TABLE_COLS:
-                    st.selectbox(field, ["(tous)"] + list(ZONE_LABELS.values()),
-                                 key=f"galcol_{field}")
-                else:
-                    st.text_input(field, key=f"galcol_{field}")
     cfilters = column_filters_state()
     n_active = (len(selected_zones) + len(selected_growth)
                 + (1 if min_trend > -50.0 else 0)
@@ -1362,7 +1394,8 @@ def view_gallery() -> None:
             st.write("")
 
 
-def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
+def fundamentals_rows(tickers: list[str], zm: dict,
+                      removable: bool = False) -> list[dict]:
     rows = []
     for t in tickers:
         info = get_info(t)
@@ -1383,8 +1416,8 @@ def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
             return round(v * scale, digits) if v is not None else None
 
         rows.append({
-            "Valeur": f"{display_name(t)} ({t})",
-            "Fiche": f"?fiche={t}",
+            "Valeur": f"[{display_name(t)} ({t})](?fiche={t})",
+            **({"Retirer": "✖"} if removable else {}),
             "Profil": profile[1] if profile else "—",
             "Score": f"{score}/{max_score}",
             "Cours (€)": round(price, 2) if price else None,
@@ -1434,7 +1467,8 @@ def toggle_favorite_list(name: str) -> None:
 def view_manage() -> None:
     lists = load_lists()
     c1, c2 = st.columns([5, 1])
-    chosen = c1.selectbox("Liste gérée", list(lists), format_func=mark_favorite)
+    chosen = c1.selectbox("Liste gérée", list(lists), format_func=mark_favorite,
+                          key="gest_chosen")
     with c2.popover("⚙️ Gérer"):
         st.markdown("**Créer une liste**")
         create_name = st.text_input("Nom de la nouvelle liste",
@@ -1469,22 +1503,12 @@ def view_manage() -> None:
     names = all_ticker_names()
     options = sorted(f"{t} — {names[t]}" for t in names)
     by_label = {f"{t} — {names[t]}": t for t in names}
-    addc, memb = st.columns(2)
-    addc.multiselect(
+    st.multiselect(
         f"➕ Ajouter des valeurs à « {chosen} » (recherchez, sélectionnez : "
         "c'est ajouté)",
         [o for o in options if by_label[o] not in lists[chosen]],
         key=f"gest_add_{chosen}", on_change=add_members,
         args=(chosen, by_label))
-    members = memb.multiselect(
-        "Valeurs de la liste (retirez d'ici, le changement est enregistré)",
-        [f"{t} — {names[t]}" for t in lists[chosen] if t in names],
-        default=[f"{t} — {names[t]}" for t in lists[chosen] if t in names])
-    new_members = [by_label[s] for s in members]
-    if new_members != lists[chosen]:
-        lists[chosen] = new_members
-        save_lists(lists)
-        st.rerun()
 
     st.subheader(f"Fondamentaux — {chosen}")
     st.caption("Cliquez sur un en-tête de colonne pour trier. Croissances : variation "
@@ -1494,8 +1518,9 @@ def view_manage() -> None:
         return
     with st.spinner("Chargement des fondamentaux..."):
         rows = fundamentals_rows(lists[chosen],
-                                 zone_map(st.session_state.get("years")))
-    show_table(rows, key_prefix="gestion")
+                                 zone_map(st.session_state.get("years")),
+                                 removable=True)
+    show_table(rows, key_prefix="gestion", allow_remove=True)
 
 
 GLOSSARY_SECTION_STYLES = {

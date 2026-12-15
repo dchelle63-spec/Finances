@@ -149,8 +149,10 @@ Autres fonctionnalités :
   décote cohérente), filtres par colonne du tableau (texte « contient »
   ; numériques `>`, `>=`, `<`, `<=`, `=`) et favoris de filtres — le
   choix dans le selectbox « ⭐ Favori » applique le favori immédiatement,
-  un champ + bouton permet de sauver les filtres courants, un bouton
-  « ↺ Tout effacer » réinitialise. Au-dessus des graphiques, une ligne
+  un champ + bouton permet de sauver les filtres courants (y compris
+  tous les filtres de colonnes), un bouton « ↺ Tout effacer »
+  réinitialise. Les favoris sont gérés à droite du bandeau « 🔎 Filtres
+  de la galerie ». Au-dessus des graphiques, une ligne
   décrit les filtres actifs (ex. « Zone : décote forte · P/E < 15 »).
   Les listes peuvent être marquées **⭐ favorites** (gestion des listes
   et galerie).
@@ -169,13 +171,15 @@ Autres fonctionnalités :
   onglet.
 - **Filtre unique** : un seul jeu de filtres (expander « 🔎 Filtres de
   la galerie ») pilote à la fois les graphiques et le tableau compact ;
-  il n'y a pas de filtres distincts au niveau des tableaux. Le popover
-  « 🔎 Colonnes » ajoute un filtre par colonne du tableau (texte
+  il n'y a pas de filtres distincts au niveau des tableaux. Les filtres
+  par colonne du tableau sont dans l'expander galerie (texte
   « contient » ; numériques : `>`, `>=`, `<`, `<=`, `=`, ex. « >15 »).
   Un résumé des filtres actifs s'affiche au-dessus de l'affichage.
   Le choix Graphiques / Tableau compact est mémorisé et indépendant des
-  filtres. La colonne « Fiche » affiche une icône « ↗ » qui ouvre
-  l'analyse dans un nouvel onglet. Les pourcentages (rendement, marges,
+  filtres. La désignation de la valeur dans les tableaux est un lien
+  cliquable vers l'analyse (plus de colonne « Fiche »). Dans la gestion
+  des listes, un bouton « ✖ » à droite de la désignation retire la
+  valeur de la liste. Les pourcentages (rendement, marges,
   ROE, payout) sont affichés avec une décimale et le signe %.
 - **Galerie** : « Vignettes par ligne » est affiché à droite du choix
   Graphiques / Tableau compact et n'apparaît qu'en mode graphiques.
