@@ -1409,10 +1409,25 @@ def view_gallery() -> None:
     else:
         cols_per_row = saved_cols
         page = 1
+        table_limit = int(gallery.get("table_limit", MAX_TABLE_ROWS))
         with cpage:
-            st.markdown(
-                f"<div style='padding-top:0.55rem'>{len(tickers)} valeurs</div>",
-                unsafe_allow_html=True)
+            tlc, twc = st.columns([0.75, 1.15])
+            with tlc:
+                st.markdown(
+                    f"<div style='padding-top:0.55rem'>Limite · "
+                    f"{len(tickers)} val.</div>",
+                    unsafe_allow_html=True)
+            with twc:
+                table_limit = st.selectbox(
+                    "Limite tableau", [50, 100, 150, 200],
+                    index=[50, 100, 150, 200].index(
+                        min(table_limit, 200) if table_limit in (50, 100, 150, 200)
+                        else MAX_TABLE_ROWS),
+                    format_func=lambda n: f"{n} valeurs",
+                    label_visibility="collapsed")
+        if table_limit != gallery.get("table_limit"):
+            gallery["table_limit"] = table_limit
+            save_settings(settings)
     # Hauteur proportionnelle à la largeur estimée de colonne (~1500 px
     # de contenu pleine largeur), ratio ~0.55, plafonnée et plancher.
     chart_height = min(560, max(140, int(1500 / cols_per_row * 0.55)))
@@ -1424,9 +1439,9 @@ def view_gallery() -> None:
         st.caption("🔎 " + filters_desc)
 
     if display_mode == "Tableau compact":
-        shown_table = tickers[:MAX_TABLE_ROWS]
-        if len(tickers) > MAX_TABLE_ROWS:
-            st.caption(f"⚠️ Affichage limité aux {MAX_TABLE_ROWS} premières "
+        shown_table = tickers[:table_limit]
+        if len(tickers) > table_limit:
+            st.caption(f"⚠️ Affichage limité aux {table_limit} premières "
                        f"valeurs sur {len(tickers)}.")
         with st.spinner("Chargement des fondamentaux..."):
             rows = fundamentals_rows(shown_table, zm)
