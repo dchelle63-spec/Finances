@@ -162,10 +162,14 @@ Autres fonctionnalités :
   onglet.
 - **Filtre unique** : un seul jeu de filtres (expander « 🔎 Filtres de
   la galerie ») pilote à la fois les graphiques et le tableau compact ;
-  il n'y a pas de filtres distincts au niveau des tableaux. La colonne
-  « Fiche » affiche une icône « ↗ » qui ouvre l'analyse dans un nouvel
-  onglet. Les pourcentages (rendement, marges, ROE, payout) sont
-  affichés avec une décimale et le signe %.
+  il n'y a pas de filtres distincts au niveau des tableaux. Le popover
+  « 🔎 Colonnes » ajoute un filtre par colonne du tableau (texte
+  « contient » ; numériques : `>`, `>=`, `<`, `<=`, `=`, ex. « >15 »).
+  Un résumé des filtres actifs s'affiche au-dessus de l'affichage.
+  Le choix Graphiques / Tableau compact est mémorisé et indépendant des
+  filtres. La colonne « Fiche » affiche une icône « ↗ » qui ouvre
+  l'analyse dans un nouvel onglet. Les pourcentages (rendement, marges,
+  ROE, payout) sont affichés avec une décimale et le signe %.
 - **Galerie** : « Vignettes par ligne » est affiché à droite du choix
   Graphiques / Tableau compact et n'apparaît qu'en mode graphiques.
 

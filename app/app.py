@@ -340,9 +340,55 @@ def _fmt_cell(spec: str):
     return fmt
 
 
-def show_table(tickers: list[str], zm: dict, key_prefix: str = "table") -> None:
-    with st.spinner("Chargement des fondamentaux..."):
-        rows = fundamentals_rows(tickers, zm)
+COLUMN_FILTERS = ["Valeur", "Profil", "Score", "Cours (€)", "P/E",
+                  "Rendement %", "Rend vs moy5 (pts)", "Payout %", "Dette/FP",
+                  "Marge op. %", "ROE %", "Croissance CA %",
+                  "Croissance bénéf. %", "Bêta", "Z-score", "Zone",
+                  "Tendance %/an", "Consensus", "Potentiel %",
+                  "Critères manqués"]
+CATEGORICAL_TABLE_COLS = {"Zone"}
+
+
+def _filter_match(value, query: str) -> bool:
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return False
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        for op in (">=", "<=", ">", "<", "="):
+            if query.startswith(op):
+                try:
+                    threshold = float(query[len(op):].replace(",", "."))
+                except ValueError:
+                    return True
+                v = float(value)
+                return {">=": v >= threshold, "<=": v <= threshold,
+                        ">": v > threshold, "<": v < threshold,
+                        "=": v == threshold}[op]
+    return query.lower() in str(value).lower()
+
+
+def column_filters_state() -> dict[str, str]:
+    """Filtres par colonne saisis dans l'expander galerie."""
+    state = {}
+    for field in COLUMN_FILTERS:
+        v = st.session_state.get(f"galcol_{field}")
+        if v and str(v).strip() and str(v).strip() != "(tous)":
+            state[field] = str(v).strip()
+    return state
+
+
+def apply_column_filters(rows: list[dict],
+                         filters: dict[str, str]) -> list[dict]:
+    """Filtre les lignes de fondamentaux champ par champ."""
+    out = rows
+    for field, query in filters.items():
+        if field in CATEGORICAL_TABLE_COLS:
+            out = [r for r in out if str(r.get(field, "—")) == query]
+        else:
+            out = [r for r in out if _filter_match(r.get(field), query)]
+    return out
+
+
+def show_table(rows: list[dict], key_prefix: str = "table") -> None:
     df = pd.DataFrame(rows)
     st.caption("Cliquez sur un en-tête de colonne pour trier. "
                "Colonne « Fiche » : ↗ ouvre l'analyse.")
@@ -392,7 +438,8 @@ def apply_filter_preset(preset: dict) -> None:
 
 def filters_description(selected_zones: list, min_trend: float,
                         selected_growth: list, min_score: int,
-                        coherent_only: bool) -> str:
+                        coherent_only: bool,
+                        cfilters: dict[str, str]) -> str:
     """Résumé lisible des filtres galerie actifs (« » si aucun)."""
     parts = []
     if selected_zones:
@@ -407,6 +454,7 @@ def filters_description(selected_zones: list, min_trend: float,
         parts.append(f"Note ≥ {min_score} ★")
     if coherent_only:
         parts.append("Décote cohérente")
+    parts.extend(f"{field} {query}" for field, query in cfilters.items())
     return " · ".join(parts)
 
 AUTO_ZONES = {
@@ -1076,6 +1124,22 @@ def view_gallery() -> None:
             help="Ne garder que les valeurs dont la croissance EPS médiane + "
                  "le rendement suivent la tendance prix du canal "
                  "(écart ≥ −2 pts) ; peut être long au premier calcul.")
+        with f6.popover("🔎 Colonnes"):
+            st.caption("Filtre par colonne du tableau : texte « contient » ; "
+                       "numériques : >, >=, <, <=, = (ex. « >15 »).")
+            if st.button("↺ Effacer les filtres de colonnes"):
+                for field in COLUMN_FILTERS:
+                    st.session_state.pop(f"galcol_{field}", None)
+                st.rerun()
+            lcol, rcol = st.columns(2)
+            half = (len(COLUMN_FILTERS) + 1) // 2
+            for i, field in enumerate(COLUMN_FILTERS):
+                with (lcol if i < half else rcol):
+                    if field in CATEGORICAL_TABLE_COLS:
+                        st.selectbox(field, ["(tous)"] + list(ZONE_LABELS.values()),
+                                     key=f"galcol_{field}")
+                    else:
+                        st.text_input(field, key=f"galcol_{field}")
         with f6.popover("⭐ Favoris"):
             presets = load_settings().get("filter_presets", {}).get("galerie", {})
             preset_name = st.text_input("Nom du favori", key="gal_preset_name")
@@ -1101,9 +1165,11 @@ def view_gallery() -> None:
                     del settings["filter_presets"]["galerie"][pick]
                     save_settings(settings)
                     st.rerun()
+    cfilters = column_filters_state()
     n_active = (len(selected_zones) + len(selected_growth)
                 + (1 if min_trend > -50.0 else 0)
-                + (1 if min_score else 0) + (1 if coherent_only else 0))
+                + (1 if min_score else 0) + (1 if coherent_only else 0)
+                + len(cfilters))
     if n_active:
         def visible(t: str) -> bool:
             e = zm.get(t)
@@ -1127,6 +1193,16 @@ def view_gallery() -> None:
                 return False
             return True
         tickers = [t for t in tickers if visible(t)]
+
+    with st.spinner("Chargement des fondamentaux..."):
+        rows = fundamentals_rows(tickers, zm)
+    if cfilters:
+        kept = [(t, r) for t, r in zip(tickers, rows)
+                if all((str(r.get(f, "—")) == q if f in CATEGORICAL_TABLE_COLS
+                        else _filter_match(r.get(f), q))
+                       for f, q in cfilters.items())]
+        tickers = [t for t, _ in kept]
+        rows = [r for _, r in kept]
 
     counts: dict[str, int] = {}
     for t in tickers:
@@ -1177,8 +1253,8 @@ def view_gallery() -> None:
 
     cdisp, ccols, cpage = st.columns([2.2, 1.6, 2])
     with cdisp:
-        display_mode = (st.radio("Affichage", ["Graphiques", "Tableau compact"],
-                                 horizontal=True) if many else "Graphiques")
+        display_mode = st.radio("Affichage", ["Graphiques", "Tableau compact"],
+                                horizontal=True, key="gal_display")
     if display_mode == "Graphiques":
         with ccols:
             cols_choice = st.selectbox(
@@ -1200,12 +1276,13 @@ def view_gallery() -> None:
     chart_height = min(560, max(140, int(1500 / cols_per_row * 0.55)))
 
     filters_desc = filters_description(
-        selected_zones, min_trend, selected_growth, min_score, coherent_only)
+        selected_zones, min_trend, selected_growth, min_score, coherent_only,
+        cfilters)
     if filters_desc:
         st.caption("🔎 " + filters_desc)
 
     if display_mode == "Tableau compact":
-        show_table(tickers, zm, key_prefix="galerie")
+        show_table(rows, key_prefix="galerie")
         return
 
     shown = (tickers[(page - 1) * page_size: page * page_size]
@@ -1390,8 +1467,10 @@ def view_manage() -> None:
     if not lists[chosen]:
         st.info("Liste vide.")
         return
-    show_table(lists[chosen], zone_map(st.session_state.get("years")),
-               key_prefix="gestion")
+    with st.spinner("Chargement des fondamentaux..."):
+        rows = fundamentals_rows(lists[chosen],
+                                 zone_map(st.session_state.get("years")))
+    show_table(rows, key_prefix="gestion")
 
 
 GLOSSARY_SECTION_STYLES = {
