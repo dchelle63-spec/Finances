@@ -160,14 +160,14 @@ Autres fonctionnalités :
   la hauteur des graphiques est proportionnelle à la largeur. Chaque
   vignette propose un lien « ↗ » pour ouvrir l'analyse dans un nouvel
   onglet.
-- **Tableaux filtrables** : les filtres sont regroupés dans un popover
-  « 🔎 Filtres du tableau — N actif(s) » avec le nom complet de chaque
-  colonne : texte (« contient ») et, sur les colonnes numériques,
-  comparaisons `>`, `>=`, `<`, `<=`, `=` (ex. « >15 ») ; bouton « Effacer
-  tous les filtres ». La gestion des listes n'a pas de filtres. La
-  colonne « Fiche » affiche une icône « ↗ » (fin de tableau) qui ouvre
-  l'analyse dans un nouvel onglet. Les pourcentages (rendement, marges,
-  ROE, payout) sont affichés avec une décimale et le signe %.
+- **Filtre unique** : un seul jeu de filtres (expander « 🔎 Filtres de
+  la galerie ») pilote à la fois les graphiques et le tableau compact ;
+  il n'y a pas de filtres distincts au niveau des tableaux. La colonne
+  « Fiche » affiche une icône « ↗ » qui ouvre l'analyse dans un nouvel
+  onglet. Les pourcentages (rendement, marges, ROE, payout) sont
+  affichés avec une décimale et le signe %.
+- **Galerie** : « Vignettes par ligne » est affiché à droite du choix
+  Graphiques / Tableau compact et n'apparaît qu'en mode graphiques.
 
 Le **logo officiel** des sociétés est recherché via Clearbit (à partir du
 site officiel connu de Yahoo) et mis en cache dans `data/logos/` ; s'il

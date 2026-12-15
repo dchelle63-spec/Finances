@@ -340,79 +340,12 @@ def _fmt_cell(spec: str):
     return fmt
 
 
-CATEGORICAL_COLS = {"Zone", "Profil", "Consensus"}
-
-
-def _filter_match(value, query: str) -> bool:
-    if value is None or (isinstance(value, float) and pd.isna(value)):
-        return False
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        for op in (">=", "<=", ">", "<", "="):
-            if query.startswith(op):
-                try:
-                    threshold = float(query[len(op):].replace(",", "."))
-                except ValueError:
-                    return True
-                v = float(value)
-                return {">=": v >= threshold, "<=": v <= threshold,
-                        ">": v > threshold, "<": v < threshold,
-                        "=": v == threshold}[op]
-    return query.lower() in str(value).lower()
-
-
-def apply_column_filters(df: pd.DataFrame, key_prefix: str) -> pd.DataFrame:
-    """Filtres du tableau dans un popover, avec le nom complet de chaque champ."""
-    if not len(df):
-        return df
-    n_active = sum(
-        1 for c in df.columns
-        if st.session_state.get(f"{key_prefix}_{c}")
-        and st.session_state[f"{key_prefix}_{c}"] != "(tous)")
-    label = (f"🔎 Filtres du tableau — {n_active} actif(s)"
-             if n_active else "🔎 Filtres du tableau")
-    with st.popover(label):
-        st.caption("Texte « contient » ; colonnes numériques : >, >=, <, <=, = "
-                   "(ex. « >15 »). Zone / Profil / Consensus : liste déroulante.")
-        if st.button("↺ Effacer tous les filtres"):
-            for col_name in df.columns:
-                st.session_state.pop(f"{key_prefix}_{col_name}", None)
-            st.rerun()
-        lcol, rcol = st.columns(2)
-        half = (len(df.columns) + 1) // 2
-        masks = []
-        for i, col_name in enumerate(df.columns):
-            with (lcol if i < half else rcol):
-                if col_name in CATEGORICAL_COLS:
-                    choices = ["(tous)"] + sorted(
-                        {str(v) for v in df[col_name].dropna()})
-                    pick = st.selectbox(col_name, choices,
-                                        key=f"{key_prefix}_{col_name}")
-                    if pick != "(tous)":
-                        masks.append(df[col_name].astype(str) == pick)
-                    continue
-                query = st.text_input(col_name,
-                                      key=f"{key_prefix}_{col_name}").strip()
-                if query:
-                    masks.append(df[col_name].map(
-                        lambda v, q=query: _filter_match(v, q)))
-        if not masks:
-            return df
-        mask = masks[0]
-        for m in masks[1:]:
-            mask &= m
-        return df[mask]
-
-
-def show_table(tickers: list[str], zm: dict, key_prefix: str = "table",
-               filters: bool = True) -> None:
+def show_table(tickers: list[str], zm: dict, key_prefix: str = "table") -> None:
     with st.spinner("Chargement des fondamentaux..."):
         rows = fundamentals_rows(tickers, zm)
     df = pd.DataFrame(rows)
-    st.caption("Cliquez sur un en-tête de colonne pour trier."
-               + (" Colonne « Fiche » : ↗ ouvre l'analyse."
-                  if filters else ""))
-    if filters:
-        df = apply_column_filters(df, key_prefix)
+    st.caption("Cliquez sur un en-tête de colonne pour trier. "
+               "Colonne « Fiche » : ↗ ouvre l'analyse.")
     st.dataframe(style_table(df), hide_index=True,
                  column_config={"Fiche": st.column_config.LinkColumn(
                      "Fiche", display_text="↗",
@@ -448,6 +381,13 @@ GROWTH_LABELS = {
     "croissance": "📈 Croissance",
     "faible": "🐢 Croissance faible",
 }
+
+
+def apply_filter_preset(preset: dict) -> None:
+    """Callback « ✅ Appliquer » : copie le favori dans session_state
+    avant l'instanciation des widgets (sinon Streamlit refuse)."""
+    for key, value in preset.items():
+        st.session_state[key] = value
 
 
 def filters_description(selected_zones: list, min_trend: float,
@@ -1153,10 +1093,9 @@ def view_gallery() -> None:
             if presets:
                 pick = st.selectbox("Charger", ["—"] + list(presets),
                                     key="gal_preset_pick")
-                if pick != "—" and st.button("✅ Appliquer", use_container_width=True):
-                    for key, value in presets[pick].items():
-                        st.session_state[key] = value
-                    st.rerun()
+                if pick != "—":
+                    st.button("✅ Appliquer", use_container_width=True,
+                              on_click=apply_filter_preset, args=(presets[pick],))
                 if pick != "—" and cdel.button("🗑️ Effacer", use_container_width=True):
                     settings = load_settings()
                     del settings["filter_presets"]["galerie"][pick]
@@ -1236,23 +1175,26 @@ def view_gallery() -> None:
     many = len(tickers) > page_size
     pages = ((len(tickers) + page_size - 1) // page_size) if many else 1
 
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        cols_choice = st.selectbox(
-            "Vignettes par ligne", [1, 2, 3, 4, 5, 6],
-            index=[1, 2, 3, 4, 5, 6].index(int(gallery.get("cols_per_row", 2))),
-            format_func=lambda n: f"{n} par ligne")
-    with c2:
+    cdisp, ccols, cpage = st.columns([2.2, 1.6, 2])
+    with cdisp:
         display_mode = (st.radio("Affichage", ["Graphiques", "Tableau compact"],
                                  horizontal=True) if many else "Graphiques")
-    with c3:
+    if display_mode == "Graphiques":
+        with ccols:
+            cols_choice = st.selectbox(
+                "Vignettes par ligne", [1, 2, 3, 4, 5, 6],
+                index=[1, 2, 3, 4, 5, 6].index(int(gallery.get("cols_per_row", 2))),
+                format_func=lambda n: f"{n} par ligne")
+        cols_per_row = int(cols_choice)
+        if cols_per_row != gallery.get("cols_per_row"):
+            gallery["cols_per_row"] = cols_per_row
+            save_settings(settings)
+    else:
+        cols_per_row = saved_cols
+    with cpage:
         page = (st.selectbox("Page", range(1, pages + 1),
                              format_func=lambda p: f"Page {p} / {pages}")
                 if pages > 1 else 1)
-    cols_per_row = int(cols_choice)
-    if cols_per_row != gallery.get("cols_per_row"):
-        gallery["cols_per_row"] = cols_per_row
-        save_settings(settings)
     # Hauteur proportionnelle à la largeur estimée de colonne (~1500 px
     # de contenu pleine largeur), ratio ~0.55, plafonnée et plancher.
     chart_height = min(560, max(140, int(1500 / cols_per_row * 0.55)))
@@ -1449,7 +1391,7 @@ def view_manage() -> None:
         st.info("Liste vide.")
         return
     show_table(lists[chosen], zone_map(st.session_state.get("years")),
-               key_prefix="gestion", filters=False)
+               key_prefix="gestion")
 
 
 GLOSSARY_SECTION_STYLES = {
