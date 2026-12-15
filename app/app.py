@@ -387,6 +387,7 @@ COLUMN_FILTERS = ["Valeur", "Profil", "Score", "Cours (€)", "Jour %",
                   "Tendance %/an", "Consensus", "Potentiel %",
                   "Critères manqués"]
 CATEGORICAL_TABLE_COLS = {"Zone"}
+MAX_TABLE_ROWS = 200
 
 
 def _filter_match(value, query: str) -> bool:
@@ -1364,29 +1365,50 @@ def view_gallery() -> None:
     gallery = settings.setdefault("gallery", {})
     saved_cols = int(gallery.get("cols_per_row", 2))
     page_size = 8 if saved_cols == 1 else 12 if saved_cols <= 4 else 24
-    many = len(tickers) > page_size
-    pages = ((len(tickers) + page_size - 1) // page_size) if many else 1
+    pages = ((len(tickers) + page_size - 1) // page_size) or 1
 
-    cdisp, ccols, cpage = st.columns([2.2, 1.6, 2])
+    cdisp, ccols, cpage = st.columns([2.2, 1.9, 1.6])
     with cdisp:
-        display_mode = st.radio("Affichage", ["Graphiques", "Tableau compact"],
-                                horizontal=True, key="gal_display")
+        lc, wc = st.columns([0.55, 2.2])
+        with lc:
+            st.markdown("<div style='padding-top:0.55rem'>Affichage</div>")
+        with wc:
+            display_mode = st.radio("Affichage",
+                                    ["Graphiques", "Tableau compact"],
+                                    horizontal=True, key="gal_display",
+                                    label_visibility="collapsed")
     if display_mode == "Graphiques":
         with ccols:
-            cols_choice = st.selectbox(
-                "Vignettes par ligne", [1, 2, 3, 4, 5, 6],
-                index=[1, 2, 3, 4, 5, 6].index(int(gallery.get("cols_per_row", 2))),
-                format_func=lambda n: f"{n} par ligne")
+            glc, gwc = st.columns([1.55, 1])
+            with glc:
+                st.markdown(
+                    "<div style='padding-top:0.55rem'>Vignettes par ligne</div>")
+            with gwc:
+                cols_choice = st.selectbox(
+                    "Vignettes par ligne", [1, 2, 3, 4, 5, 6],
+                    index=[1, 2, 3, 4, 5, 6].index(int(gallery.get("cols_per_row", 2))),
+                    format_func=lambda n: f"{n} par ligne",
+                    label_visibility="collapsed")
         cols_per_row = int(cols_choice)
         if cols_per_row != gallery.get("cols_per_row"):
             gallery["cols_per_row"] = cols_per_row
             save_settings(settings)
+        with cpage:
+            plc, pwc = st.columns([0.3, 1.4])
+            with pwc:
+                page = (st.selectbox("Page", range(1, pages + 1),
+                                     format_func=lambda p: f"Page {p} / {pages}",
+                                     label_visibility="collapsed")
+                        if pages > 1 else 1)
+            if pages > 1:
+                with plc:
+                    st.markdown("<div style='padding-top:0.55rem'>Page</div>")
     else:
         cols_per_row = saved_cols
-    with cpage:
-        page = (st.selectbox("Page", range(1, pages + 1),
-                             format_func=lambda p: f"Page {p} / {pages}")
-                if pages > 1 else 1)
+        page = 1
+        with cpage:
+            st.markdown(
+                f"<div style='padding-top:0.55rem'>{len(tickers)} valeurs</div>")
     # Hauteur proportionnelle à la largeur estimée de colonne (~1500 px
     # de contenu pleine largeur), ratio ~0.55, plafonnée et plancher.
     chart_height = min(560, max(140, int(1500 / cols_per_row * 0.55)))
@@ -1398,8 +1420,10 @@ def view_gallery() -> None:
         st.caption("🔎 " + filters_desc)
 
     if display_mode == "Tableau compact":
-        shown_table = (tickers[(page - 1) * page_size: page * page_size]
-                       if pages > 1 else tickers)
+        shown_table = tickers[:MAX_TABLE_ROWS]
+        if len(tickers) > MAX_TABLE_ROWS:
+            st.caption(f"⚠️ Affichage limité aux {MAX_TABLE_ROWS} premières "
+                       f"valeurs sur {len(tickers)}.")
         with st.spinner("Chargement des fondamentaux..."):
             rows = fundamentals_rows(shown_table, zm)
         show_table(rows, key_prefix="galerie")
