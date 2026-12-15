@@ -142,8 +142,11 @@ Autres fonctionnalités :
   vue analyse et en colonne « Rend vs moy5 (pts) ».
 - **Recherche restreinte à une liste** : la vue analyse permet de
   limiter la recherche aux valeurs d'une liste choisie.
-- **Filtres de galerie** regroupés dans un expander, avec compteur
-  « X valeurs affichées sur Y · N filtre(s) actif(s) ».
+- **Filtres de galerie** regroupés dans un expander repliable en haut de
+  page (le compteur « N filtre(s) actif(s) » figure dans la ligne de
+  synthèse) ; au-dessus des graphiques, une ligne décrit les filtres
+  actifs (ex. « Zone : décote forte · Tendance ≥ 5 %/an »). Les listes
+  peuvent être marquées **⭐ favorites** (gestion des listes et galerie).
 - **Historique du P/E** (expander en vue analyse) : P/E reconstitué à
   partir des EPS annuels, source EODHD (~15 exercices) si importée, sinon
   Yahoo (~4 exercices), avec médiane et P/E actuel.
@@ -157,11 +160,14 @@ Autres fonctionnalités :
   la hauteur des graphiques est proportionnelle à la largeur. Chaque
   vignette propose un lien « ↗ » pour ouvrir l'analyse dans un nouvel
   onglet.
-- **Tableaux filtrables** : au-dessus de chaque colonne, un filtre texte
-  (« contient ») ; sur les colonnes numériques, comparaisons `>`, `>=`,
-  `<`, `<=`, `=` (ex. « >15 »). Bouton « Effacer les filtres ». Les
-  pourcentages (rendement, marges, ROE, payout) sont affichés avec une
-  décimale et le signe %.
+- **Tableaux filtrables** : les filtres sont regroupés dans un popover
+  « 🔎 Filtres du tableau — N actif(s) » avec le nom complet de chaque
+  colonne : texte (« contient ») et, sur les colonnes numériques,
+  comparaisons `>`, `>=`, `<`, `<=`, `=` (ex. « >15 ») ; bouton « Effacer
+  tous les filtres ». La gestion des listes n'a pas de filtres. La
+  colonne « Fiche » affiche une icône « ↗ » (fin de tableau) qui ouvre
+  l'analyse dans un nouvel onglet. Les pourcentages (rendement, marges,
+  ROE, payout) sont affichés avec une décimale et le signe %.
 
 Le **logo officiel** des sociétés est recherché via Clearbit (à partir du
 site officiel connu de Yahoo) et mis en cache dans `data/logos/` ; s'il

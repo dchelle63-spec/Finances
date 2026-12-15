@@ -361,49 +361,62 @@ def _filter_match(value, query: str) -> bool:
 
 
 def apply_column_filters(df: pd.DataFrame, key_prefix: str) -> pd.DataFrame:
-    """Filtres texte au-dessus de chaque colonne (« contient » ou >, <, = ...)."""
+    """Filtres du tableau dans un popover, avec le nom complet de chaque champ."""
     if not len(df):
         return df
-    reset = st.button("↺ Effacer les filtres", key=f"{key_prefix}_reset")
-    cols = st.columns(len(df.columns))
-    masks = []
-    for col_name, col in zip(df.columns, cols):
-        if col_name in CATEGORICAL_COLS:
-            choices = ["(tous)"] + sorted({str(v) for v in df[col_name].dropna()})
-            pick = col.selectbox("", choices, key=f"{key_prefix}_{col_name}",
-                                 label_visibility="collapsed")
-            if pick != "(tous)":
-                masks.append(df[col_name].astype(str) == pick)
-            continue
-        query = col.text_input("", placeholder=col_name,
-                               key=f"{key_prefix}_{col_name}",
-                               label_visibility="collapsed").strip()
-        if query:
-            masks.append(df[col_name].map(
-                lambda v, q=query: _filter_match(v, q)))
-    if reset:
-        for col_name in df.columns:
-            st.session_state.pop(f"{key_prefix}_{col_name}", None)
-        st.rerun()
-    if not masks:
-        return df
-    mask = masks[0]
-    for m in masks[1:]:
-        mask &= m
-    return df[mask]
+    n_active = sum(
+        1 for c in df.columns
+        if st.session_state.get(f"{key_prefix}_{c}")
+        and st.session_state[f"{key_prefix}_{c}"] != "(tous)")
+    label = (f"🔎 Filtres du tableau — {n_active} actif(s)"
+             if n_active else "🔎 Filtres du tableau")
+    with st.popover(label):
+        st.caption("Texte « contient » ; colonnes numériques : >, >=, <, <=, = "
+                   "(ex. « >15 »). Zone / Profil / Consensus : liste déroulante.")
+        if st.button("↺ Effacer tous les filtres"):
+            for col_name in df.columns:
+                st.session_state.pop(f"{key_prefix}_{col_name}", None)
+            st.rerun()
+        lcol, rcol = st.columns(2)
+        half = (len(df.columns) + 1) // 2
+        masks = []
+        for i, col_name in enumerate(df.columns):
+            with (lcol if i < half else rcol):
+                if col_name in CATEGORICAL_COLS:
+                    choices = ["(tous)"] + sorted(
+                        {str(v) for v in df[col_name].dropna()})
+                    pick = st.selectbox(col_name, choices,
+                                        key=f"{key_prefix}_{col_name}")
+                    if pick != "(tous)":
+                        masks.append(df[col_name].astype(str) == pick)
+                    continue
+                query = st.text_input(col_name,
+                                      key=f"{key_prefix}_{col_name}").strip()
+                if query:
+                    masks.append(df[col_name].map(
+                        lambda v, q=query: _filter_match(v, q)))
+        if not masks:
+            return df
+        mask = masks[0]
+        for m in masks[1:]:
+            mask &= m
+        return df[mask]
 
 
-def show_table(tickers: list[str], zm: dict, key_prefix: str = "table") -> None:
+def show_table(tickers: list[str], zm: dict, key_prefix: str = "table",
+               filters: bool = True) -> None:
     with st.spinner("Chargement des fondamentaux..."):
         rows = fundamentals_rows(tickers, zm)
     df = pd.DataFrame(rows)
-    st.caption("Filtres : texte « contient » sur chaque colonne ; sur les colonnes "
-               "numériques, comparer avec >, >=, <, <=, = (ex. « >15 »). "
-               "Cliquez sur un en-tête pour trier.")
-    df = apply_column_filters(df, key_prefix)
+    st.caption("Cliquez sur un en-tête de colonne pour trier."
+               + (" Colonne « Fiche » : ↗ ouvre l'analyse."
+                  if filters else ""))
+    if filters:
+        df = apply_column_filters(df, key_prefix)
     st.dataframe(style_table(df), hide_index=True,
                  column_config={"Fiche": st.column_config.LinkColumn(
-                     "Fiche", help="Ouvrir l'analyse dans un nouvel onglet")},
+                     "Fiche", display_text="↗",
+                     help="Ouvrir l'analyse dans un nouvel onglet")},
                  use_container_width=True, height=min(800, 40 * len(df) + 60))
 
 
@@ -435,6 +448,26 @@ GROWTH_LABELS = {
     "croissance": "📈 Croissance",
     "faible": "🐢 Croissance faible",
 }
+
+
+def filters_description(selected_zones: list, min_trend: float,
+                        selected_growth: list, min_score: int,
+                        coherent_only: bool) -> str:
+    """Résumé lisible des filtres galerie actifs (« » si aucun)."""
+    parts = []
+    if selected_zones:
+        parts.append("Zone : " + ", ".join(
+            ZONE_LABELS[z] for z in selected_zones))
+    if min_trend > -50.0:
+        parts.append(f"Tendance ≥ {min_trend:g} %/an")
+    if selected_growth:
+        parts.append("Profil : " + ", ".join(
+            GROWTH_LABELS[g] for g in selected_growth))
+    if min_score:
+        parts.append(f"Note ≥ {min_score} ★")
+    if coherent_only:
+        parts.append("Décote cohérente")
+    return " · ".join(parts)
 
 AUTO_ZONES = {
     "Décote extrême": ["extreme_low"],
@@ -1070,10 +1103,8 @@ def view_gallery() -> None:
     with st.spinner("Calcul des zones de toutes les valeurs suivies..."):
         zm = zone_map(years)
 
-    f0, f1, f2, f3, f4, f5, f6 = st.columns(
-        [2.2, 2, 1.3, 2, 1.1, 1.6, 1.2])
-    with f0:
-        chosen = st.selectbox("Liste affichée", options, index=default_idx)
+    chosen = st.selectbox("Liste affichée", options, index=default_idx,
+                          format_func=mark_favorite)
     if chosen in AUTO_ZONES:
         st.caption("Liste automatique (recalculée à chaque session, non "
                    "modifiable) : les valeurs de TOUTES les listes suivies "
@@ -1084,50 +1115,53 @@ def view_gallery() -> None:
         tickers.sort(key=lambda t: zm[t]["zscore"])
     else:
         tickers = list(lists[chosen])
-    selected_zones = f1.multiselect("Zone", list(ZONE_LABELS),
-                                    format_func=lambda k: ZONE_LABELS[k],
-                                    key="gal_zones")
-    min_trend = f2.number_input("Tendance min. (%/an)", -50.0, 50.0,
-                                float(st.session_state.get("gal_trend", -50.0)),
-                                1.0, key="gal_trend")
-    selected_growth = f3.multiselect("Profil de croissance",
-                                     list(GROWTH_LABELS),
-                                     format_func=lambda k: GROWTH_LABELS[k],
-                                     key="gal_growth")
-    min_score = f4.selectbox(
-        "Note min.", list(range(0, 10)),
-        format_func=lambda v: "—" if v == 0 else f"≥ {v} ★", key="gal_score")
-    coherent_only = f5.checkbox(
-        "Décote cohérente", key="gal_coherent",
-        help="Ne garder que les valeurs dont la croissance EPS médiane + "
-             "le rendement suivent la tendance prix du canal "
-             "(écart ≥ −2 pts) ; peut être long au premier calcul.")
-    with f6.popover("⭐ Favoris"):
-        presets = load_settings().get("filter_presets", {}).get("galerie", {})
-        preset_name = st.text_input("Nom du favori", key="gal_preset_name")
-        csave, cdel = st.columns(2)
-        if csave.button("💾 Sauver", use_container_width=True) \
-                and preset_name.strip():
-            settings = load_settings()
-            settings.setdefault("filter_presets", {}).setdefault(
-                "galerie", {})[preset_name.strip()] = {
-                "gal_zones": selected_zones, "gal_trend": min_trend,
-                "gal_growth": selected_growth, "gal_score": min_score,
-                "gal_coherent": coherent_only}
-            save_settings(settings)
-            st.rerun()
-        if presets:
-            pick = st.selectbox("Charger", ["—"] + list(presets),
-                                key="gal_preset_pick")
-            if pick != "—" and st.button("✅ Appliquer", use_container_width=True):
-                for key, value in presets[pick].items():
-                    st.session_state[key] = value
-                st.rerun()
-            if pick != "—" and cdel.button("🗑️ Effacer", use_container_width=True):
+    with st.expander("🔎 Filtres de la galerie", expanded=False):
+        f1, f2, f3 = st.columns(3)
+        selected_zones = f1.multiselect("Zone", list(ZONE_LABELS),
+                                        format_func=lambda k: ZONE_LABELS[k],
+                                        key="gal_zones")
+        min_trend = f2.number_input("Tendance min. (%/an)", -50.0, 50.0,
+                                    float(st.session_state.get("gal_trend", -50.0)),
+                                    1.0, key="gal_trend")
+        selected_growth = f3.multiselect("Profil de croissance",
+                                         list(GROWTH_LABELS),
+                                         format_func=lambda k: GROWTH_LABELS[k],
+                                         key="gal_growth")
+        f4, f5, f6 = st.columns(3)
+        min_score = f4.selectbox(
+            "Note min.", list(range(0, 10)),
+            format_func=lambda v: "—" if v == 0 else f"≥ {v} ★", key="gal_score")
+        coherent_only = f5.checkbox(
+            "Décote cohérente", key="gal_coherent",
+            help="Ne garder que les valeurs dont la croissance EPS médiane + "
+                 "le rendement suivent la tendance prix du canal "
+                 "(écart ≥ −2 pts) ; peut être long au premier calcul.")
+        with f6.popover("⭐ Favoris"):
+            presets = load_settings().get("filter_presets", {}).get("galerie", {})
+            preset_name = st.text_input("Nom du favori", key="gal_preset_name")
+            csave, cdel = st.columns(2)
+            if csave.button("💾 Sauver", use_container_width=True) \
+                    and preset_name.strip():
                 settings = load_settings()
-                del settings["filter_presets"]["galerie"][pick]
+                settings.setdefault("filter_presets", {}).setdefault(
+                    "galerie", {})[preset_name.strip()] = {
+                    "gal_zones": selected_zones, "gal_trend": min_trend,
+                    "gal_growth": selected_growth, "gal_score": min_score,
+                    "gal_coherent": coherent_only}
                 save_settings(settings)
                 st.rerun()
+            if presets:
+                pick = st.selectbox("Charger", ["—"] + list(presets),
+                                    key="gal_preset_pick")
+                if pick != "—" and st.button("✅ Appliquer", use_container_width=True):
+                    for key, value in presets[pick].items():
+                        st.session_state[key] = value
+                    st.rerun()
+                if pick != "—" and cdel.button("🗑️ Effacer", use_container_width=True):
+                    settings = load_settings()
+                    del settings["filter_presets"]["galerie"][pick]
+                    save_settings(settings)
+                    st.rerun()
     n_active = (len(selected_zones) + len(selected_growth)
                 + (1 if min_trend > -50.0 else 0)
                 + (1 if min_score else 0) + (1 if coherent_only else 0))
@@ -1222,6 +1256,11 @@ def view_gallery() -> None:
     # Hauteur proportionnelle à la largeur estimée de colonne (~1500 px
     # de contenu pleine largeur), ratio ~0.55, plafonnée et plancher.
     chart_height = min(560, max(140, int(1500 / cols_per_row * 0.55)))
+
+    filters_desc = filters_description(
+        selected_zones, min_trend, selected_growth, min_score, coherent_only)
+    if filters_desc:
+        st.caption("🔎 " + filters_desc)
 
     if display_mode == "Tableau compact":
         show_table(tickers, zm, key_prefix="galerie")
@@ -1335,29 +1374,60 @@ def fundamentals_rows(tickers: list[str], zm: dict) -> list[dict]:
     return rows
 
 
+def favorite_lists() -> list[str]:
+    """Listes marquées comme favorites (⭐) dans les paramètres."""
+    return load_settings().get("favorite_lists", [])
+
+
+def mark_favorite(name: str) -> str:
+    return ("⭐ " + name) if name in favorite_lists() else name
+
+
+def toggle_favorite_list(name: str) -> None:
+    settings = load_settings()
+    favs = settings.setdefault("favorite_lists", [])
+    if name in favs:
+        favs.remove(name)
+    else:
+        favs.append(name)
+    save_settings(settings)
+    st.rerun()
+
+
 def view_manage() -> None:
     lists = load_lists()
-    c1, c2, c3 = st.columns([3, 3, 1])
-    chosen = c1.selectbox("Liste gérée", list(lists))
-    create_name = c2.text_input("Créer une liste", label_visibility="collapsed",
-                                placeholder="Nom de la nouvelle liste…")
-    if c3.button("➕", use_container_width=True, help="Créer la liste") \
-            and create_name.strip() and create_name.strip() not in lists:
-        lists[create_name.strip()] = []
-        save_lists(lists)
-        st.rerun()
-    c4, c5, c6 = st.columns([6, 1, 1])
-    new_name = c4.text_input("Renommer la liste", label_visibility="collapsed",
-                             placeholder=f"Nouveau nom pour « {chosen} »…")
-    if c5.button("✏️", use_container_width=True, help="Renommer la liste") \
-            and new_name.strip():
-        lists[new_name.strip()] = lists.pop(chosen)
-        save_lists(lists)
-        st.rerun()
-    if c6.button("🗑️", use_container_width=True, help="Supprimer la liste"):
-        del lists[chosen]
-        save_lists(lists)
-        st.rerun()
+    c1, c2 = st.columns([5, 1])
+    chosen = c1.selectbox("Liste gérée", list(lists), format_func=mark_favorite)
+    with c2.popover("⚙️ Gérer"):
+        st.markdown("**Créer une liste**")
+        create_name = st.text_input("Nom de la nouvelle liste",
+                                    label_visibility="collapsed",
+                                    placeholder="Nom de la nouvelle liste…",
+                                    key="gest_new")
+        if st.button("➕ Créer", use_container_width=True) \
+                and create_name.strip() and create_name.strip() not in lists:
+            lists[create_name.strip()] = []
+            save_lists(lists)
+            st.rerun()
+        st.markdown("**Renommer / supprimer**")
+        new_name = st.text_input("Nouveau nom", label_visibility="collapsed",
+                                 placeholder=f"Nouveau nom pour « {chosen} »…",
+                                 key="gest_ren")
+        cren, cdel = st.columns(2)
+        if cren.button("✏️ Renommer", use_container_width=True) \
+                and new_name.strip():
+            lists[new_name.strip()] = lists.pop(chosen)
+            save_lists(lists)
+            st.rerun()
+        if cdel.button("🗑️ Supprimer", use_container_width=True):
+            del lists[chosen]
+            save_lists(lists)
+            st.rerun()
+        st.markdown("**Favori**")
+        is_fav = chosen in favorite_lists()
+        if st.checkbox("⭐ Liste favorite", value=is_fav,
+                       key=f"gest_fav_{chosen}") != is_fav:
+            toggle_favorite_list(chosen)
 
     names = all_ticker_names()
     options = sorted(f"{t} — {names[t]}" for t in names)
@@ -1379,7 +1449,7 @@ def view_manage() -> None:
         st.info("Liste vide.")
         return
     show_table(lists[chosen], zone_map(st.session_state.get("years")),
-               key_prefix="gestion")
+               key_prefix="gestion", filters=False)
 
 
 GLOSSARY_SECTION_STYLES = {
