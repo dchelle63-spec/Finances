@@ -1206,11 +1206,15 @@ def view_gallery() -> None:
         f0.caption("Texte « contient » ; numériques : >, >=, <, <=, = "
                    "(ex. « >15 »).")
         if f0b.button("↺ Tout effacer", use_container_width=True):
-            for key in ("gal_zones", "gal_trend", "gal_growth",
-                        "gal_score", "gal_coherent"):
-                st.session_state.pop(key, None)
+            st.session_state["gal_zones"] = []
+            st.session_state["gal_trend"] = -50.0
+            st.session_state["gal_growth"] = []
+            st.session_state["gal_score"] = 0
+            st.session_state["gal_coherent"] = False
+            st.session_state["gal_preset_pick"] = "—"
             for field in COLUMN_FILTERS:
-                st.session_state.pop(f"galcol_{field}", None)
+                st.session_state[f"galcol_{field}"] = (
+                    "(tous)" if field in CATEGORICAL_TABLE_COLS else "")
             st.rerun()
         f1, f2, f3, f4 = st.columns(4)
         selected_zones = f1.multiselect("Zone", list(ZONE_LABELS),
