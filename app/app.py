@@ -1390,7 +1390,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
         vt_hex = {"vert": "#2ecc71", "orange": "#f39c12",
                   "rouge": "#e74c3c", "gris": "#888888"}[vt_color]
         st.markdown(f"<div style='font-weight:700;font-size:1.02rem;"
-                    f"line-height:1.5;padding:2px 0 4px;color:{vt_hex}'>"
+                    f"line-height:1.5;padding:2px 0 10px;color:{vt_hex}'>"
                     f"{vt_verdict}</div>", unsafe_allow_html=True)
         qh = quality_history(ticker)
         fq = fcf_quality(qh, info)
