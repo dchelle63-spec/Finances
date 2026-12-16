@@ -1454,6 +1454,16 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                     f"<span style='font-size:0.78rem;color:#5a5a6a'>{label} "
                     f"</span><b style='font-size:0.95rem;color:{color}'>"
                     f"{value}</b></span>")
+        rev = get_eps_revisions(ticker)
+        revs = [d["current"] / d["90d"] - 1 for d in rev.values()
+                if d.get("90d") and d.get("current")]
+        if revs:
+            worst = min(revs)
+            rev_val = f"{worst * 100:+.1f} %"
+            rev_color = ("#e74c3c" if worst <= -0.05
+                         else "#f39c12" if worst <= -0.02 else "#2ecc71")
+        else:
+            rev_val, rev_color = "—", "#888888"
         st.markdown(
             chip("FCF / Résultat net",
                  f"{fq['fcf_ratio'] * 100:.0f} %"
@@ -1468,6 +1478,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                    else "#f39c12" if (fq["coverage"] is not None
                                       and fq["coverage"] < 1.5)
                    else "#2ecc71")
+            + chip("Révisions EPS 90 j", rev_val, rev_color)
             + chip("Payout (Yahoo)",
                    f"{info['payoutRatio'] * 100:.0f} %"
                    if info.get("payoutRatio") else "—", "#1a1a2e"),
