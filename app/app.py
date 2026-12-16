@@ -1389,9 +1389,9 @@ def view_analysis(focus_ticker: str | None = None) -> None:
         vt_color, vt_verdict, vt_details = value_trap_risk(ticker, info)
         vt_hex = {"vert": "#2ecc71", "orange": "#f39c12",
                   "rouge": "#e74c3c", "gris": "#888888"}[vt_color]
-        st.markdown(f"<div style='font-weight:700;font-size:1.05rem;"
-                    f"color:{vt_hex}'>{vt_verdict}</div>",
-                    unsafe_allow_html=True)
+        st.markdown(f"<div style='font-weight:700;font-size:1.02rem;"
+                    f"line-height:1.5;padding:2px 0 4px;color:{vt_hex}'>"
+                    f"{vt_verdict}</div>", unsafe_allow_html=True)
         qh = quality_history(ticker)
         fq = fcf_quality(qh, info)
         c1, c2, c3 = st.columns(3)
@@ -1411,17 +1411,24 @@ def view_analysis(focus_ticker: str | None = None) -> None:
         colored_metric(c3, "Payout (Yahoo)",
                        f"{info['payoutRatio'] * 100:.0f} %"
                        if info.get("payoutRatio") else "—", "#1a1a2e")
-        if qh is None:
-            st.caption("États financiers Yahoo insuffisants pour tracer la "
-                       "qualité dans le temps.")
-        else:
-            st.plotly_chart(quality_figure(qh), use_container_width=True,
-                            height=340, theme=None)
-            st.caption(f"Historique disponible : {qh.index[0]:%Y} à "
-                       f"{qh.index[-1]:%Y} (Yahoo ne fournit que les ~4-5 "
-                       "derniers exercices annuels).")
-        for d in vt_details:
-            st.markdown(f"- {d}")
+        left, right = st.columns([1, 1.35])
+        with left:
+            if vt_details:
+                st.markdown(
+                    "<div style='font-size:0.85rem;line-height:1.55'>"
+                    + "<br>".join(vt_details) + "</div>",
+                    unsafe_allow_html=True)
+            else:
+                st.caption("Aucun critère évaluable pour cette valeur.")
+        with right:
+            if qh is None:
+                st.caption("États financiers Yahoo insuffisants pour tracer "
+                           "la qualité dans le temps.")
+            else:
+                st.plotly_chart(quality_figure(qh), use_container_width=True,
+                                height=330, theme=None)
+                st.caption(f"{qh.index[0]:%Y} → {qh.index[-1]:%Y} · Yahoo "
+                           "fournit ~4-5 exercices annuels.")
     with st.expander("🏢 Entreprise & données clés"):
         business_section(info)
     with st.expander("📈 Historique du P/E"):
