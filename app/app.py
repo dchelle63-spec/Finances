@@ -2294,9 +2294,13 @@ def opportunity_banner(ticker: str, info: dict, summary: dict,
     if zscore > 0:
         return (f"<div style='border-left:4px solid #888888;background:"
                 f"#fafbff;padding:6px 12px;border-radius:6px;font-size:"
-                f"0.95rem;line-height:1.5'><b>🎯 Opportunité 1-2 ans : —</b> "
+                f"0.95rem;line-height:1.5' title='La note d'opportunité "
+                f"n\\'est calculée qu\\'en décote : ici le cours est au-dessus "
+                f"de sa tendance'><b>🎯 Opportunité 1-2 ans : —</b> "
                 f"· pas de décote ({parts[0]}) : rien à acheter en "
-                f"« soldes » pour l'instant</div>")
+                f"« soldes » pour l'instant <a href='?view=glossaire' "
+                f"style='color:#2563eb;text-decoration:none;font-size:"
+                f"0.85rem'>📖 Glossaire</a></div>")
     pts = 0.0
     if zscore <= -2:
         pts += 2
@@ -2341,10 +2345,17 @@ def opportunity_banner(ticker: str, info: dict, summary: dict,
     label = f"{pts:.1f}".replace(".", ",").replace(",0", "")
     hexcolor = "#2ecc71" if pts >= 3.5 else ("#f39c12" if pts >= 2
                                              else "#e74c3c")
+    tooltip = ("Note 0-5 = décote (z-score) + score qualité + verdict "
+               "« piège à valeur » + révisions des estimations sur 90 j + "
+               "cohérence décote. ≥ 3,5 : setup favorable à étudier ; "
+               "2-3,5 : intérêt partiel ; < 2 : décote absente ou "
+               "justifiée.")
     return (f"<div style='border-left:4px solid {hexcolor};background:"
             f"#fafbff;padding:6px 12px;border-radius:6px;font-size:0.95rem;"
-            f"line-height:1.5'><b style='color:{hexcolor}'>🎯 Opportunité "
-            f"1-2 ans : {label}/5</b> — {' · '.join(parts)}</div>")
+            f"line-height:1.5' title='{tooltip}'><b style='color:{hexcolor}'>"
+            f"🎯 Opportunité 1-2 ans : {label}/5</b> — {' · '.join(parts)} "
+            f"<a href='?view=glossaire' style='color:#2563eb;text-decoration:"
+            f"none;font-size:0.85rem'>📖 Glossaire</a></div>")
 
 
 def view_principle() -> None:
@@ -2456,6 +2467,28 @@ def view_principle() -> None:
                "en investissement.")
 
 
+def render_glossary() -> None:
+    """Liste des définitions, par section (Réglages et page dédiée)."""
+    st.caption("Définitions des indicateurs affichés dans l'application. "
+               "Les seuils chiffrés cités sont ceux des réglages par défaut.")
+    for section, entries in GLOSSARY:
+        icon, color = GLOSSARY_SECTION_STYLES.get(section, ("📖", "#1a1a2e"))
+        st.markdown(f"<div style='font-weight:700;font-size:1.02rem;"
+                    f"color:{color};margin-top:0.35rem'>{icon} {section}</div>",
+                    unsafe_allow_html=True)
+        for term, definition in entries:
+            term_icon = GLOSSARY_TERM_ICONS.get(term, "•")
+            st.markdown(f"- {term_icon} <span style='color:{color};"
+                        f"font-weight:600'>{term}</span> — {definition}",
+                        unsafe_allow_html=True)
+
+
+def view_glossary_page() -> None:
+    """Glossaire seul, accessible depuis les bandeaux de la fiche."""
+    st.subheader("📖 Glossaire")
+    render_glossary()
+
+
 def view_settings() -> None:
     s = load_settings()
     tab_zones, tab_ind, tab_cons, tab_src, tab_glo = st.tabs(
@@ -2463,18 +2496,7 @@ def view_settings() -> None:
          "🔑 Sources de données", "📖 Glossaire"])
 
     with tab_glo:
-        st.caption("Définitions des indicateurs affichés dans l'application. "
-                   "Les seuils chiffrés cités sont ceux des réglages par défaut.")
-        for section, entries in GLOSSARY:
-            icon, color = GLOSSARY_SECTION_STYLES.get(section, ("📖", "#1a1a2e"))
-            st.markdown(f"<div style='font-weight:700;font-size:1.02rem;"
-                        f"color:{color};margin-top:0.35rem'>{icon} {section}</div>",
-                        unsafe_allow_html=True)
-            for term, definition in entries:
-                term_icon = GLOSSARY_TERM_ICONS.get(term, "•")
-                st.markdown(f"- {term_icon} <span style='color:{color};"
-                            f"font-weight:600'>{term}</span> — {definition}",
-                            unsafe_allow_html=True)
+        render_glossary()
 
     with tab_zones:
         st.markdown(":blue[**🎚️ Seuils des zones**]")
@@ -2651,6 +2673,8 @@ def main() -> None:
     focus = query.get("fiche") or query.get("ticker")
     if query.get("view") == "analyse" or query.get("fiche"):
         view_analysis(focus_ticker=focus)
+    elif query.get("view") == "glossaire":
+        view_glossary_page()
     else:
         view = st.sidebar.radio("Vue", ["📖 Principe", "Analyse d'une valeur",
                                         "Galerie des listes",
