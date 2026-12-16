@@ -789,10 +789,10 @@ def quality_figure(qh: pd.DataFrame) -> go.Figure:
             yaxis="y2" if name == "EPS" else "y",
             line=dict(width=2, color=color, dash=dash)))
     fig.update_layout(
-        height=340, margin=dict(l=55, r=75, t=55, b=45),
+        height=340, margin=dict(l=55, r=75, t=30, b=45),
         yaxis=dict(title="%", ticksuffix=" %"),
         yaxis2=dict(overlaying="y", side="right", showgrid=False),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02,
+        legend=dict(orientation="h", yanchor="bottom", y=1.0,
                     xanchor="left", x=0, font=dict(size=12)),
         hovermode="x unified")
     return fig
