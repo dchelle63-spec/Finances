@@ -1412,6 +1412,8 @@ def view_analysis(focus_ticker: str | None = None) -> None:
     summary_line = " · ".join(part for part in (yield_note, consensus) if part)
     if summary_line:
         st.markdown(summary_line, unsafe_allow_html=True)
+    st.markdown(opportunity_banner(ticker, info, summary, score, max_score),
+                unsafe_allow_html=True)
     st.plotly_chart(channel_figure(df, ticker, summary, height=560),
                     use_container_width=True, height=560, theme=None)
     coherence = coherence_note(summary["annual_trend_pct"], info,
@@ -1594,10 +1596,30 @@ def view_gallery() -> None:
         zm = zone_map(years)
 
     presets = load_settings().get("filter_presets", {}).get("galerie", {})
-    hlist, hfav, hdel, hname, hsave = st.columns([2.2, 2.2, 0.5, 2.6, 0.5])
+
+    def apply_opportunities() -> None:
+        st.session_state["gal_zones"] = ["extreme_low", "strong_discount",
+                                         "discount"]
+        st.session_state["gal_trend"] = -50.0
+        st.session_state["gal_growth"] = []
+        st.session_state["gal_score"] = 5
+        st.session_state["gal_coherent"] = True
+        st.session_state["gal_preset_pick"] = "—"
+        for field in COLUMN_FILTERS:
+            st.session_state[f"galcol_{field}"] = (
+                "(tous)" if field in CATEGORICAL_TABLE_COLS else "")
+
+    hlist, hfav, hdel, hname, hsave, hopp = st.columns(
+        [1.9, 2.0, 0.5, 2.2, 0.5, 1.2])
     with hlist:
         chosen = st.selectbox("Liste affichée", options, index=default_idx,
                               format_func=mark_favorite)
+    with hopp:
+        st.markdown("&nbsp;", unsafe_allow_html=True)
+        st.button("🎯 Opportunités", use_container_width=True,
+                  on_click=apply_opportunities,
+                  help="Décote (toutes zones vertes) + note ≥ 5 ★ + "
+                       "décote cohérente : la short-list à étudier.")
     with hfav:
         pick = st.selectbox("⭐ Favori (application immédiate)",
                             ["—"] + list(presets), key="gal_preset_pick",
@@ -2122,6 +2144,7 @@ GLOSSARY_TERM_ICONS = {
     "Var. 52 semaines / écart au plus haut": "📆",
     "Piège à valeur": "🪤", "FCF / Résultat net": "💰",
     "Couverture du dividende": "🛡️", "Révisions de consensus": "🔄",
+    "Opportunité (1-2 ans)": "🎯",
 }
 
 GLOSSARY = [
@@ -2225,6 +2248,12 @@ GLOSSARY = [
          "(Yahoo). Des révisions en hausse (+2 % ou plus) combinées à une "
          "décote sont un signal d'achat ; des révisions baissières "
          "(-5 % ou plus) répétées signalent un piège à valeur."),
+        ("Opportunité (1-2 ans)",
+         "Note 0-5 en tête de fiche qui combine la décote (z-score), le "
+         "score qualité, le verdict « piège à valeur », les révisions des "
+         "estimations et la cohérence décote. ≥ 3,5 : setup favorable à "
+         "étudier ; 2 à 3,5 : intérêt partiel ; < 2 : décote absente ou "
+         "justifiée. Un indicateur de tri, pas un conseil d'achat."),
     ]),
     ("Croissance & signaux", [
         ("Croissance CA / bénéfices",
@@ -2253,6 +2282,69 @@ GLOSSARY = [
          "chute brutale à mettre en regard des fondamentaux."),
     ]),
 ]
+
+
+def opportunity_banner(ticker: str, info: dict, summary: dict,
+                       score: int, max_score: int) -> str:
+    """Bandeau « Opportunité 1-2 ans » : note 0-5 combinant décote
+    (z-score), score qualité, verdict piège à valeur, révisions des
+    estimations et cohérence décote. Retourne le HTML du bandeau."""
+    zscore = summary["zscore"]
+    parts = [f"Décote {zscore:+.1f}σ"]
+    if zscore > 0:
+        return (f"<div style='border-left:4px solid #888888;background:"
+                f"#fafbff;padding:6px 12px;border-radius:6px;font-size:"
+                f"0.95rem;line-height:1.5'><b>🎯 Opportunité 1-2 ans : —</b> "
+                f"· pas de décote ({parts[0]}) : rien à acheter en "
+                f"« soldes » pour l'instant</div>")
+    pts = 0.0
+    if zscore <= -2:
+        pts += 2
+    elif zscore <= -1:
+        pts += 1
+    else:
+        pts += 0.5
+    ratio = score / max_score if max_score else 0
+    if ratio >= 0.8:
+        pts += 1
+    elif ratio >= 0.6:
+        pts += 0.5
+    parts.append(f"Qualité {score}/{max_score}")
+    vt_color, _, _ = value_trap_risk(ticker, info)
+    trap = {"vert": ("🟢", 1), "gris": ("⚪", 0), "orange": ("🟠", 0),
+            "rouge": ("🔴", -1)}[vt_color]
+    pts += trap[1]
+    parts.append(f"Piège {trap[0]}")
+    rev = get_eps_revisions(ticker)
+    revs = [d["current"] / d["90d"] - 1 for d in rev.values()
+            if d.get("90d") and d.get("current")]
+    if revs:
+        worst = min(revs)
+        parts.append(f"Révisions {worst * 100:+.0f} %")
+        if worst >= 0.02:
+            pts += 0.5
+        elif worst <= -0.05:
+            pts -= 1
+        elif worst <= -0.02:
+            pts -= 0.5
+    gap = coherence_gap(summary.get("annual_trend_pct"), info,
+                        get_statements(ticker))
+    if gap is not None:
+        parts.append(f"Cohérence {gap:+.0f} pts")
+        if gap >= -2:
+            pts += 0.5
+        elif gap < -10:
+            pts -= 1
+        else:
+            pts -= 0.5
+    pts = max(0.0, min(5.0, pts))
+    label = f"{pts:.1f}".replace(".", ",").replace(",0", "")
+    hexcolor = "#2ecc71" if pts >= 3.5 else ("#f39c12" if pts >= 2
+                                             else "#e74c3c")
+    return (f"<div style='border-left:4px solid {hexcolor};background:"
+            f"#fafbff;padding:6px 12px;border-radius:6px;font-size:0.95rem;"
+            f"line-height:1.5'><b style='color:{hexcolor}'>🎯 Opportunité "
+            f"1-2 ans : {label}/5</b> — {' · '.join(parts)}</div>")
 
 
 def view_principle() -> None:

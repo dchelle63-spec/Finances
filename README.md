@@ -79,7 +79,10 @@ streamlit run app/app.py
 
 Quatre vues :
 - **Analyse d'une valeur** : recherche (ticker ou nom, tapée directement
-  dans la liste déroulante), graphique interactif du canal (zoom, survol)
+  dans la liste déroulante), **bandeau « 🎯 Opportunité 1-2 ans »**
+  (note 0-5 combinant décote, score qualité, verdict piège à valeur,
+  révisions des estimations et cohérence — en tête de fiche), graphique
+  interactif du canal (zoom, survol)
   avec le nom de la société en titre, ligne « ⚖️ Cohérence décote »
   (croissance EPS médiane + rendement vs tendance prix), indicateur de
   profil de croissance, indicateurs clés (bêta, P/E, rendement, dette,
@@ -91,7 +94,10 @@ Quatre vues :
   sinon la première liste) — jamais « Toutes les valeurs ». Le
   **tableau compact est paginé** : seuls les fondamentaux de la page
   affichée sont calculés. Filtres par zone, tendance minimale, note
-  minimale, profil de croissance et « décote cohérente » (croissance EPS + rendement ≥ tendance prix).
+  minimale, profil de croissance et « décote cohérente » (croissance EPS + rendement ≥ tendance prix). Le bouton
+  **« 🎯 Opportunités »** (en-tête de la galerie) applique d'un clic la
+  short-list : toutes les zones de décote + note ≥ 5 ★ + décote
+  cohérente.
 - **Gestion des listes** : création, renommage, suppression et favori
   dans un popover « ⚙️ Gérer » ; ajout de valeurs par un multiselect
   avec recherche (à gauche), retrait par le multiselect des membres (à
