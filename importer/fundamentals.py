@@ -76,6 +76,35 @@ def fetch_news(ticker: str, limit: int = 8) -> list[dict]:
     return out
 
 
+def fetch_eps_revisions(ticker: str) -> dict:
+    """Révisions des estimations EPS annuelles sur 90 jours (Yahoo).
+
+    {période: {"current": estimation actuelle, "90d": il y a 90 jours}}
+    pour « 0y » (exercice en cours) et « +1y » (exercice suivant).
+    """
+    trend = yf.Ticker(ticker).eps_trend
+    out: dict = {}
+    if trend is None or trend.empty:
+        return out
+    for period in ("0y", "+1y"):
+        if period not in trend.index:
+            continue
+        row = trend.loc[period]
+
+        def _num(*keys):
+            for k in keys:
+                if k in trend.columns:
+                    v = pd.to_numeric(row.get(k), errors="coerce")
+                    if pd.notna(v):
+                        return float(v)
+            return None
+        cur = _num("current", "epsTrendCurrent")
+        old = _num("90daysAgo", "epsTrend90daysAgo")
+        if cur is not None and old is not None and old != 0:
+            out[period] = {"current": cur, "90d": old}
+    return out
+
+
 def fetch_annual_statements(ticker: str) -> dict:
     """Bilan, compte de résultat et flux des 4 derniers exercices.
 

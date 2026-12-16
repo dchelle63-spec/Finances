@@ -121,9 +121,14 @@ Autres fonctionnalités :
   « 🪤 ») : verdict 🟢/🟠/🔴 distinguant une décote passagère d'une
   érosion du modèle économique — évolution de la marge op., du ROE, des
   EPS et de la Dette/FP entre le premier et le dernier exercice
-  disponible, FCF négatif, dividende non couvert ; graphique marges /
-  ROE / EPS par exercice (~4 ans, Yahoo) et tuiles FCF/résultat net,
-  couverture du dividende et payout.
+  disponible, FCF négatif, dividende non couvert ou coupé (12 mois vs
+  pic), et **révisions des estimations EPS sur 90 jours** (exercice en
+  cours et suivant) ; graphique marges / ROE / EPS par exercice (~4-5
+  ans, Yahoo) et badges FCF/résultat net, couverture du dividende et
+  payout.
+- **Historique du dividende** (expander « 💵 ») : total versé par année
+  sur 5 ans (barres), dernier versement, dividende sur 12 mois et
+  progression première → dernière année complète.
 - **Consensus analystes** : recommandation (colorée : vert = achat,
   rouge = vente, jaune = conserver — couleurs configurables), objectif
   moyen (avec potentiel vs cours) et nombre d'analystes (Yahoo) en vue

@@ -32,7 +32,7 @@ from importer.store import DataStore  # noqa: E402
 # Durées de validité du cache disque (heures) : les fondamentaux et
 # états financiers bougent lentement, les news plus vite.
 DISK_TTL_HOURS = {"info": 6, "events": 12, "statements": 168, "news": 6,
-                  "pe": 168}
+                  "pe": 168, "revisions": 72}
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 LISTS_FILE = DATA_DIR / "lists.json"
@@ -197,6 +197,21 @@ def get_score(ticker: str, info: dict, zscore: float | None) -> tuple:
     return quality_score(info, zscore,
                          dividend_events=get_events(ticker).get("dividends"),
                          statements=get_statements(ticker))
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_eps_revisions(ticker: str) -> dict:
+    """Révisions des estimations EPS annuelles sur 90 jours (Yahoo)."""
+    disk = diskcache.load(f"revisions_{ticker}", DISK_TTL_HOURS["revisions"])
+    if disk is not None:
+        return disk
+    try:
+        data = fundamentals.fetch_eps_revisions(ticker)
+    except Exception:  # noqa: BLE001
+        return {}
+    if data:
+        diskcache.save(f"revisions_{ticker}", data)
+    return data
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -917,6 +932,43 @@ def value_trap_risk(ticker: str, info: dict) -> tuple[str, str, list[str]]:
     elif not qh["Dividendes (M€)"].dropna().size:
         details.append("ℹ️ Pas de dividende versé sur la période (neutre "
                        "pour ce verdict)")
+    divs = get_events(ticker).get("dividends") or []
+    if divs:
+        s = pd.Series({pd.Timestamp(d): a for d, a in divs}).sort_index()
+        ttm = s.rolling("365D").sum().dropna()
+        if not ttm.empty and ttm.iloc[-1] < ttm.max() * 0.8:
+            details.append(f"🔴 Dividende sur 12 mois : {ttm.iloc[-1]:.2f} "
+                           f"vs pic {ttm.max():.2f} — coupé de "
+                           f"{(1 - ttm.iloc[-1] / ttm.max()) * 100:.0f} %")
+            bad += 1
+    rev = get_eps_revisions(ticker)
+    rev_labels = {"0y": "exercice en cours", "+1y": "exercice suivant"}
+    rev_bad = rev_warn = False
+    for period in ("0y", "+1y"):
+        d = rev.get(period)
+        if not d:
+            continue
+        cur, old = d["current"], d["90d"]
+        chg = cur / old - 1 if old else 0.0
+        desc = (f"Estimations EPS ({rev_labels[period]}) : {cur:.2f} "
+                f"vs {old:.2f} il y a 90 j")
+        if chg <= -0.05:
+            details.append(f"🔴 {desc} — révisions baissières")
+            rev_bad = True
+        elif chg <= -0.02:
+            details.append(f"⚠️ {desc} — révisions en léger recul")
+            rev_warn = True
+        elif chg >= 0.02:
+            details.append(f"✅ {desc} — révisions en hausse")
+        else:
+            details.append(f"✅ {desc} — révisions stables")
+    if rev_bad:
+        bad += 1
+    elif rev_warn:
+        warn += 1
+    elif not rev:
+        details.append("ℹ️ Révisions de consensus indisponibles (couverture "
+                       "analystes insuffisante)")
     if not (bad or warn):
         verdict = ("🟢 Pas de signal d'érosion — décote vraisemblablement "
                    "passagère (à recouper avec la concurrence et la "
@@ -1438,6 +1490,36 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                                 height=330, theme=None)
                 st.caption(f"{qh.index[0]:%Y} → {qh.index[-1]:%Y} · Yahoo "
                            "fournit ~4-5 exercices annuels.")
+    with st.expander("💵 Historique du dividende (5 ans)"):
+        divs = get_events(ticker).get("dividends") or []
+        if not divs:
+            st.caption("Pas de dividende versé sur les 5 dernières années.")
+        else:
+            s = pd.Series({pd.Timestamp(d): a for d, a in divs}).sort_index()
+            annual = s.groupby(s.index.year).sum()
+            fig = go.Figure(go.Bar(
+                x=annual.index.astype(str), y=annual,
+                marker_color="#7aa5d8",
+                hovertemplate="%{x} : %{y:.2f} €<extra></extra>"))
+            fig.update_layout(height=240, margin=dict(l=10, r=10, t=10, b=30),
+                              yaxis=dict(title="€ / action / an"))
+            st.plotly_chart(fig, use_container_width=True, height=240,
+                            theme=None)
+            last_date, last_amt = s.index[-1], float(s.iloc[-1])
+            ttm = s.rolling("365D").sum().dropna()
+            full_years = annual.iloc[:-1] if len(annual) > 1 else annual
+            caption = (f"Dernier versement : {last_amt:.2f} € le "
+                       f"{last_date:%d/%m/%Y} · dividende sur 12 mois : "
+                       f"{ttm.iloc[-1]:.2f} €" if not ttm.empty else
+                       f"Dernier versement : {last_amt:.2f} € le "
+                       f"{last_date:%d/%m/%Y}")
+            if len(full_years) >= 2:
+                growth = float(full_years.iloc[-1] / full_years.iloc[0] - 1)
+                caption += (f" · progression {full_years.index[0]} → "
+                            f"{full_years.index[-1]} : "
+                            f"{'+' if growth >= 0 else ''}{growth * 100:.0f} %")
+            st.caption(caption + " · Total versé par année civile "
+                       "(versements des 5 dernières années, Yahoo).")
     with st.expander("🏢 Entreprise & données clés"):
         business_section(info)
     with st.expander("📈 Historique du P/E"):
@@ -2028,7 +2110,7 @@ GLOSSARY_TERM_ICONS = {
     "Cohérence décote": "⚖️", "Consensus / Potentiel %": "🧑‍💼",
     "Var. 52 semaines / écart au plus haut": "📆",
     "Piège à valeur": "🪤", "FCF / Résultat net": "💰",
-    "Couverture du dividende": "🛡️",
+    "Couverture du dividende": "🛡️", "Révisions de consensus": "🔄",
 }
 
 GLOSSARY = [
@@ -2121,10 +2203,17 @@ GLOSSARY = [
         ("Piège à valeur",
          "Verdict sur l'érosion du modèle économique, à distinguer d'une "
          "décote passagère : évolution de la marge op., du ROE, des EPS, "
-         "de la Dette/FP, FCF négatif et dividende non couvert. 🟢 pas de "
-         "signal d'érosion · 🟠 vigilance (1 signal) · 🔴 érosion probable "
+         "de la Dette/FP, FCF négatif, dividende non couvert ou coupé, et "
+         "révisions des estimations EPS sur 90 jours. 🟢 pas de signal "
+         "d'érosion · 🟠 vigilance (1 signal) · 🔴 érosion probable "
          "(2 signaux ou plus). Se lit avec la « Cohérence décote » et le "
          "graphique de qualité."),
+        ("Révisions de consensus",
+         "Estimations de bénéfice par action pour l'exercice en cours et "
+         "le suivant, comparées à ce qu'elles étaient il y a 90 jours "
+         "(Yahoo). Des révisions en hausse (+2 % ou plus) combinées à une "
+         "décote sont un signal d'achat ; des révisions baissières "
+         "(-5 % ou plus) répétées signalent un piège à valeur."),
     ]),
     ("Croissance & signaux", [
         ("Croissance CA / bénéfices",
