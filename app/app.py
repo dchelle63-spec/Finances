@@ -1394,23 +1394,32 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                     f"{vt_verdict}</div>", unsafe_allow_html=True)
         qh = quality_history(ticker)
         fq = fcf_quality(qh, info)
-        c1, c2, c3 = st.columns(3)
-        colored_metric(c1, "FCF / Résultat net",
-                       f"{fq['fcf_ratio'] * 100:.0f} %"
-                       if fq["fcf_ratio"] is not None else "—",
-                       "#e74c3c" if (fq["fcf_ratio"] is not None
-                                     and fq["fcf_ratio"] < 0.5) else "#2ecc71")
-        colored_metric(c2, "Couverture du dividende",
-                       f"{fq['coverage']:.2f}x"
-                       if fq["coverage"] is not None else "—",
-                       "#e74c3c" if (fq["coverage"] is not None
-                                     and fq["coverage"] < 1)
-                       else "#f39c12" if (fq["coverage"] is not None
-                                          and fq["coverage"] < 1.5)
-                       else "#2ecc71")
-        colored_metric(c3, "Payout (Yahoo)",
-                       f"{info['payoutRatio'] * 100:.0f} %"
-                       if info.get("payoutRatio") else "—", "#1a1a2e")
+
+        def chip(label: str, value: str, color: str) -> str:
+            return (f"<span style='display:inline-block;border:1px solid "
+                    f"#d8d8e0;border-radius:6px;padding:3px 10px;"
+                    f"background:#fafbff;margin:0 6px 4px 0'>"
+                    f"<span style='font-size:0.78rem;color:#5a5a6a'>{label} "
+                    f"</span><b style='font-size:0.95rem;color:{color}'>"
+                    f"{value}</b></span>")
+        st.markdown(
+            chip("FCF / Résultat net",
+                 f"{fq['fcf_ratio'] * 100:.0f} %"
+                 if fq["fcf_ratio"] is not None else "—",
+                 "#e74c3c" if (fq["fcf_ratio"] is not None
+                               and fq["fcf_ratio"] < 0.5) else "#2ecc71")
+            + chip("Couverture du dividende",
+                   f"{fq['coverage']:.2f}x"
+                   if fq["coverage"] is not None else "—",
+                   "#e74c3c" if (fq["coverage"] is not None
+                                 and fq["coverage"] < 1)
+                   else "#f39c12" if (fq["coverage"] is not None
+                                      and fq["coverage"] < 1.5)
+                   else "#2ecc71")
+            + chip("Payout (Yahoo)",
+                   f"{info['payoutRatio'] * 100:.0f} %"
+                   if info.get("payoutRatio") else "—", "#1a1a2e"),
+            unsafe_allow_html=True)
         left, right = st.columns([1, 1.35])
         with left:
             if vt_details:
