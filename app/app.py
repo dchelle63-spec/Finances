@@ -2255,6 +2255,115 @@ GLOSSARY = [
 ]
 
 
+def view_principle() -> None:
+    """Onglet pédagogique : le principe de l'outil, expliqué simplement."""
+    st.subheader("📖 Le principe de l'outil")
+    st.caption("Lisible en 3 minutes — aucun jargon sans explication.")
+
+    with st.container(border=True):
+        st.markdown(
+            "**🎯 L'idée en une phrase :** acheter des **bonnes entreprises** "
+            "quand leur **prix est anormalement bas**, et savoir si cette "
+            "baisse est une **aubaine** ou un **signal d'alarme**.")
+
+    st.markdown("#### 🛒 1 · L'histoire des soldes")
+    st.markdown(
+        "Imagine une boutique qui vend toujours ses vêtements entre 90 et "
+        "110 €. Chaque jour, le prix bouge un peu, mais il reste autour de "
+        "100 €. Soudain, la même chemise est vendue **60 €** : soit c'est "
+        "une **affaire** (même qualité, prix cassé), soit la boutique sait "
+        "quelque chose que tu ne sais pas (un défaut caché).")
+    st.markdown(
+        "Pour une action, c'est pareil. Son prix monte en général comme une "
+        "plante qui pousse : **pas en ligne droite**, mais autour d'une "
+        "tendance de fond. L'outil trace un **couloir** (le « canal ») "
+        "autour de cette tendance sur 10 ans ou plus :")
+    st.markdown(
+        "- **Cours dans le couloir** → prix normal.\n"
+        "- **Cours sous le couloir** → en « soldes » : c'est la **décote** "
+        "(plus on est bas, plus la zone est verte).\n"
+        "- **Cours au-dessus du couloir** → prix de fou, on paie cher.")
+
+    st.markdown("#### ⚠️ 2 · Soldes ne veut pas dire bonne affaire")
+    st.markdown(
+        "Une action peut être à −40 % pour deux raisons opposées :")
+    left, right = st.columns(2)
+    with left, st.container(border=True):
+        st.markdown("**😁 L'aubaine**")
+        st.caption("Le marché panique pour une raison passagère (mauvaise "
+                   "annonce, crise du secteur), mais l'entreprise reste "
+                   "solide : marges stables, clients fidèles, dividende "
+                   "maintenu. Historiquement, ces excès de panique se "
+                   "corrigent en 1 à 2 ans.")
+    with right, st.container(border=True):
+        st.markdown("**(triste) Le piège**")
+        st.caption("Le prix baisse parce que l'entreprise se **détériore "
+                   "vraiment** : marges qui fondent, clients qui partent, "
+                   "dividende menacé. La décote n'est pas une erreur du "
+                   "marché — elle est méritée. Acheter ici, c'est acheter "
+                   "une chute de prix qui continue.")
+
+    st.markdown("#### 🧪 3 · Les 4 questions que l'outil répond")
+    q1, q2 = st.columns(2)
+    with q1, st.container(border=True):
+        st.markdown("**1 · Bonne entreprise ?** → **Score qualité**")
+        st.caption("Marges, rentabilité (ROE), dette, dividende régulier : "
+                   "une note sur N critères. On ne veut acheter que des "
+                   "bonnes élèves.")
+    with q2, st.container(border=True):
+        st.markdown("**2 · Vraiment décotée ?** → **Canal & zones**")
+        st.caption("La position du cours dans le couloir, mesurée en "
+                   "écarts-types (z-score). Sous −1σ c'est soldé, sous −2σ "
+                   "c'est les soldes d'été : statistiquement rare.")
+    q3, q4 = st.columns(2)
+    with q3, st.container(border=True):
+        st.markdown("**3 · Baisse justifiée ?** → **Cohérence décote**")
+        st.caption("Si l'entreprise continue de croître comme avant, une "
+                   "grosse décote est suspecte (le marché s'est trompé). "
+                   "Si sa croissance s'est effondrée, la baisse est "
+                   "logique.")
+    with q4, st.container(border=True):
+        st.markdown("**4 · Modèle intact ?** → **Verdict « piège à valeur »**")
+        st.caption("Sur plusieurs années : les marges et la rentabilité "
+                   "tiennent-elles ? Les bénéfices grimpent-ils ? Les "
+                   "analystes croient-ils encore (révisions des "
+                   "estimations) ? Le dividende est-il conservé ?")
+    st.success("**Verdict 🟢** = décote possiblement passagère · "
+               "**🟠** = un signal d'alerte · **🔴** = érosion probable, "
+               "la prudence s'impose.")
+
+    st.markdown("#### 🗺️ 4 · La méthode en 4 étapes")
+    st.markdown(
+        "1. **Galerie des listes** → repérer les valeurs dans les zones "
+        "vertes (décote) d'une liste que tu suis.\n"
+        "2. **Ouvrir la fiche** (↗) → regarder le canal : la décote est-elle "
+        "rare ou fréquente pour cette valeur ?\n"
+        "3. **Lire le verdict 🪤** et le score qualité : est-ce l'aubaine ou "
+        "le piège ?\n"
+        "4. **Décider** : 🟢 + décote forte + croissance cohérente → à "
+        "étudier sérieusement. Sinon → passer son chemin, il y aura "
+        "d'autres occasions.")
+
+    st.markdown("#### ⏳ 5 · Et sur 1 à 2 ans ?")
+    st.markdown(
+        "Une décote peut **durer des mois** avant de se corriger — c'est "
+        "pourquoi l'outil raisonne sur un horizon de **1 à 2 ans**, pas sur "
+        "quelques jours. Trois règles d'or :")
+    st.markdown(
+        "- **Diversifier** : jamais tout sur une valeur, même en 🟢 "
+        "(l'outil se trompe parfois).\n"
+        "- **Suivre l'actualité** de l'entreprise (fiche → actualités et "
+        "prochains résultats) : la décote se corrige quand la raison de la "
+        "baisse disparaît.\n"
+        "- **Être patient** : le verdict dit « le risque semble faible », "
+        "pas « le cours va remonter le mois prochain ».")
+
+    st.caption("⚠️ L'outil aide à **comprendre**, il ne décide pas à ta "
+               "place : données Yahoo Finance, parfois incomplètes, à "
+               "recouper avant toute décision. Ce n'est pas un conseil "
+               "en investissement.")
+
+
 def view_settings() -> None:
     s = load_settings()
     tab_zones, tab_ind, tab_cons, tab_src, tab_glo = st.tabs(
@@ -2451,9 +2560,12 @@ def main() -> None:
     if query.get("view") == "analyse" or query.get("fiche"):
         view_analysis(focus_ticker=focus)
     else:
-        view = st.sidebar.radio("Vue", ["Analyse d'une valeur", "Galerie des listes",
+        view = st.sidebar.radio("Vue", ["📖 Principe", "Analyse d'une valeur",
+                                        "Galerie des listes",
                                         "Gestion des listes", "Réglages"])
-        if view == "Analyse d'une valeur":
+        if view == "📖 Principe":
+            view_principle()
+        elif view == "Analyse d'une valeur":
             view_analysis(focus_ticker=focus)
         elif view == "Galerie des listes":
             view_gallery()

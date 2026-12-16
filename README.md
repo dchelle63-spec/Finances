@@ -98,6 +98,8 @@ Quatre vues :
   droite), et tableau des fondamentaux (cours, P/E,
   rendement, dette/FP, marges, ROE, croissances CA et bénéfices, bêta,
   z-score, zone, tendance) triable par colonne.
+- **📖 Principe** : onglet pédagogique expliquant la méthode (soldes,
+  décote, piège à valeur, horizon 1-2 ans) en langage simple.
 - **Réglages** : seuils σ des zones (forte, extrême), couleurs de chaque
   zone (appliquées aux graphiques, compteurs et listes), seuils des
   profils de croissance, et **glossaire** des indicateurs (canal, z-score,
