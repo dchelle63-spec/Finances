@@ -20,7 +20,7 @@ from analysis.regression import channel_summary, regression_channel  # noqa: E40
 from analysis.screener import (dividend_yield_fraction,  # noqa: E402
                                dividend_yield_5y_fraction,  # noqa: E402
                                earnings_growth_median, quality_score)
-from app.logos import fetch_logo_bytes  # noqa: E402
+from app.logos import fetch_logo_bytes, logo_data_uri  # noqa: E402
 from app.settings import load_settings, save_settings  # noqa: E402
 from config.universe import UNIVERSE  # noqa: E402
 from importer import events as events_importer  # noqa: E402
@@ -500,17 +500,25 @@ def show_table(rows: list[dict], key_prefix: str = "table") -> None:
     df = pd.DataFrame(rows)
     st.caption("Cliquez sur un en-tête de colonne pour trier. "
                "L'icône ↗ à droite du nom ouvre l'analyse.")
-    config = {"Fiche": st.column_config.LinkColumn(
-        "", display_text="↗", width="small",
-        help="Ouvrir l'analyse dans un nouvel onglet")}
+    config = {
+        "Logo": st.column_config.ImageColumn("", width="small"),
+        "Fiche": st.column_config.LinkColumn(
+            "", display_text="↗", width="small",
+            help="Ouvrir l'analyse dans un nouvel onglet"),
+    }
     st.dataframe(style_table(df), hide_index=True, column_config=config,
                  use_container_width=True, height=min(800, 40 * len(df) + 90))
 
 
 def get_logo(ticker: str) -> bytes | None:
     try:
-        return fetch_logo_bytes(ticker, get_info(ticker).get("website"))
-    except Exception:  # noqa: BLE001
+        website = get_info(ticker).get("website")
+        data = fetch_logo_bytes(ticker, website)
+        if data is None:
+            print(f"[logo] {ticker}: website={website!r} -> aucun logo", flush=True)
+        return data
+    except Exception as exc:  # noqa: BLE001
+        print(f"[logo] {ticker}: ERREUR {exc!r}", flush=True)
         return None
 
 
@@ -1956,7 +1964,6 @@ def fiche_url(ticker: str) -> str:
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
-@st.cache_data(ttl=1800, show_spinner=False)
 def fundamental_row(ticker: str, zm: dict) -> dict:
     """Ligne de fondamentaux d'une valeur (mise en cache 30 min)."""
     info = get_info(ticker)
@@ -1987,6 +1994,7 @@ def fundamental_row(ticker: str, zm: dict) -> dict:
         return round(v * scale, digits) if v is not None else float("nan")
 
     return {
+        "Logo": logo_data_uri(ticker, info.get("website")),
         "Valeur": f"{display_name(ticker)} ({ticker})",
         "Fiche": fiche_url(ticker),
         "Profil": profile[1] if profile else "—",
@@ -2689,6 +2697,9 @@ def main() -> None:
             view_manage()
         else:
             view_settings()
+
+    st.sidebar.markdown("---")
+    st.sidebar.caption("[Logos provided by Logo.dev](https://logo.dev)")
 
 
 main()
