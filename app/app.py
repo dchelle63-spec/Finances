@@ -609,7 +609,7 @@ def filters_description(selected_zones: list, min_trend: float,
     if min_score:
         parts.append(f"Note ≥ {min_score} ★")
     if coherent_level != "—":
-        parts.append(f"Décote cohérente {coherent_level}")
+        parts.append(f"Bénéfices vs cours {coherent_level}")
     parts.extend(f"{field} {query}" for field, query in cfilters.items())
     return " · ".join(parts)
 
@@ -1140,8 +1140,17 @@ def coherence_note(trend_pct: float | None, info: dict, statements: dict) -> str
              f"EPS {eps * 100:+.1f} %/an (médiane)"]
     if div_yield:
         parts.append(f"rendement {div_yield * 100:.1f} %")
-    return (f"⚖️ Cohérence décote — " + " · ".join(parts)
-            + f" → :{color}[{label}]")
+    fund = eps + (div_yield or 0.0)
+    parts.append(f"fondamentaux : {fund * 100:+.1f} %/an")
+    gap_pts = round(gap * 100)
+    if gap_pts < 0:
+        suffix = (f"re-rating ~{abs(gap_pts)} pts/an au-delà des "
+                  "fondamentaux")
+    else:
+        suffix = "multiple stable ou en baisse : tendance adossée " \
+                 "aux bénéfices"
+    return (f"⚖️ Bénéfices vs cours — " + " · ".join(parts)
+            + f" → :{color}[{label}] ({suffix})")
 
 
 def channel_caption(summary: dict, years_label: str, compact: bool = False) -> str:
@@ -1454,7 +1463,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
     if coherence:
         st.markdown(coherence)
     else:
-        st.caption("⚖️ Cohérence décote : croissance des bénéfices "
+        st.caption("⚖️ Bénéfices vs cours : croissance des bénéfices "
                    "indisponible pour cette valeur (états financiers Yahoo "
                    "insuffisants).")
     footer = [channel_caption(summary, st.session_state.get("years_label", "10 ans"))]
@@ -1652,7 +1661,7 @@ def view_gallery() -> None:
         st.button("🎯 Opportunités", use_container_width=True,
                   on_click=apply_opportunities,
                   help="Décote (toutes zones vertes) + note ≥ 5 ★ + "
-                       "décote cohérente (≥ −5 pts) : la short-list à étudier.")
+                       "bénéfices vs cours (≥ −5 pts) : la short-list à étudier.")
     with hfav:
         pick = st.selectbox("⭐ Favori (application immédiate)",
                             ["—"] + list(presets), key="gal_preset_pick",
@@ -1728,11 +1737,15 @@ def view_gallery() -> None:
             "Note min.", list(range(0, 10)),
             format_func=lambda v: "—" if v == 0 else f"≥ {v} ★", key="gal_score")
         coherent_level = st.selectbox(
-            "Décote cohérente", COHERENCE_OPTIONS, key="gal_coherent",
-            help="Garde les valeurs dont la croissance EPS médiane + le "
-                 "rendement expliquent la tendance prix du canal. ≥ −2 pts : "
-                 "stricte · ≥ −5 pts : souple · ≥ −10 pts : élimine seulement "
-                 "les décotes suspectes ; peut être long au premier calcul.")
+            "Bénéfices vs cours", COHERENCE_OPTIONS, key="gal_coherent",
+            help="Garde les valeurs dont la hausse de cours s'explique par "
+                 "les fondamentaux. Décomposition de Bogle : sur longue "
+                 "période, le rendement = croissance des bénéfices + "
+                 "dividende (part durable) + variation du multiple P/E (part "
+                 "spéculative, qui ne dure pas). ≥ −2 pts : stricte · "
+                 "≥ −5 pts : souple · ≥ −10 pts : élimine seulement les "
+                 "tendances non adossées aux bénéfices ; peut être long au "
+                 "premier calcul.")
         coherent_only = coherent_level != "—"
         st.caption("Colonnes du tableau :")
         grid = st.columns(6)
@@ -2193,7 +2206,7 @@ GLOSSARY_TERM_ICONS = {
     "Payout %": "✂️", "Dividende couvert par FCF": "🏦", "Dette/FP": "⚖️",
     "Marge op. %": "🏭", "ROE": "🏆", "Score qualité (X/N)": "⭐",
     "Croissance CA / bénéfices": "📈", "Profils 🚀 📈 🐢": "🏅",
-    "Cohérence décote": "⚖️", "Consensus / Potentiel %": "🧑‍💼",
+    "Bénéfices vs cours": "⚖️", "Consensus / Potentiel %": "🧑‍💼",
     "Var. 52 semaines / écart au plus haut": "📆",
     "Piège à valeur": "🪤", "FCF / Résultat net": "💰",
     "Couverture du dividende": "🛡️", "Révisions de consensus": "🔄",
@@ -2230,8 +2243,8 @@ _OPP_ROWS = [
     ("Piège à valeur", "🟢 : +1 · 🟠 / ⚪ : 0 · 🔴 : −1"),
     ("Révisions EPS 90 j", "≥ +2 % : +0,5 · −2 à +2 % : 0 · "
                            "−2 à −5 % : −0,5 · ≤ −5 % : −1"),
-    ("Cohérence décote", "≥ −2 pts : +0,5 · −2 à −10 pts : −0,5 · "
-                         "< −10 pts : −1"),
+    ("Bénéfices vs cours", "≥ −2 pts : +0,5 · −2 à −10 pts : −0,5 · "
+                           "< −10 pts : −1"),
 ]
 
 GLOSSARY = [
@@ -2273,7 +2286,8 @@ GLOSSARY = [
          "pas à une norme absolue."),
         ("EPS / BNA",
          "Bénéfice par action (earnings per share), base du P/E et de la "
-         "croissance des bénéfices utilisée dans la cohérence décote."),
+         "croissance des bénéfices utilisée dans « Bénéfices vs "
+         "cours »."),
         ("Rendement",
          "Dividende des 12 derniers mois / cours. 100 € de cours payant 3 € "
          "de dividende = 3 %. Seule une partie du retour total : la "
@@ -2328,7 +2342,7 @@ GLOSSARY = [
          "de la Dette/FP, FCF négatif, dividende non couvert ou coupé, et "
          "révisions des estimations EPS sur 90 jours. 🟢 pas de signal "
          "d'érosion · 🟠 vigilance (1 signal) · 🔴 érosion probable "
-         "(2 signaux ou plus). Se lit avec la « Cohérence décote » et le "
+         "(2 signaux ou plus). Se lit avec la « Bénéfices vs cours » et le "
          "graphique de qualité."),
         ("Révisions de consensus",
          "Estimations de bénéfice par action pour l'exercice en cours et "
@@ -2339,7 +2353,7 @@ GLOSSARY = [
         ("Opportunité (1-2 ans)",
          "Note 0-5 en tête de fiche combinant décote, score qualité, "
          "verdict « piège à valeur », révisions des estimations et "
-         "cohérence décote. Barème détaillé : section « Méthodes de "
+         "« bénéfices vs cours ». Barème détaillé : section « Méthodes de "
          "calcul ». Lecture : ≥ 3,5 🟢 favorable · 2 à 3,5 🟠 intérêt "
          "partiel · < 2 🔴 décote absente ou justifiée."),
     ]),
@@ -2353,11 +2367,18 @@ GLOSSARY = [
          "des ~3 derniers exercices, sinon dernier exercice Yahoo) : "
          "hypercroissance (≥ seuil 🚀), croissance (≥ seuil 📈), faible en "
          "dessous — seuils réglables dans l'onglet Indicateurs."),
-        ("Cohérence décote",
-         "Écart entre (croissance EPS médiane + rendement) et la tendance "
-         "prix du canal. ≥ −2 pts : la croissance suit la tendance, une "
-         "décote serait vraisemblablement excessive (vert) ; −2 à −10 pts : "
-         "croissance modérément en retrait (orange) ; < −10 pts : le marché "
+        ("Bénéfices vs cours",
+         "Compare la hausse de cours du canal à ce qu'expliquent les "
+         "fondamentaux. Décomposition de Bogle : sur longue période, "
+         "rendement = croissance des bénéfices + dividende (part "
+         "« fondamentale », durable) + variation du multiple P/E (part "
+         "« spéculative » : le marché paie chaque euro de bénéfice plus "
+         "cher, ça ne dure pas). Exemple : tendance +10,8 %/an, EPS "
+         "+6 %/an, rendement 1 % → fondamentaux 7 %/an, re-rating ~4 "
+         "pts/an : une partie de la hausse passée ne se reproduira pas. "
+         "≥ −2 pts : la croissance suit la tendance, une décote serait "
+         "vraisemblablement excessive (vert) ; −2 à −10 pts : croissance "
+         "modérément en retrait (orange) ; < −10 pts : le marché "
          "valorisait plus de croissance que la société n'en délivre — "
          "décote suspecte, risque de casse de régime (rouge)."),
         ("Consensus / Potentiel %",
@@ -2429,8 +2450,8 @@ def opportunity_breakdown(ticker: str, info: dict, zscore: float | None,
     gap = coherence_gap(trend_pct, info, get_statements(ticker))
     if gap is not None:
         gap_r = round(gap * 100)
-        parts.append(f"Cohérence {gap_r:+d} pts".replace("+0", "0")
-                     if gap_r else "Cohérence 0 pts")
+        parts.append(f"Bénéfices vs cours {gap_r:+d} pts".replace("+0", "0")
+                     if gap_r else "Bénéfices vs cours 0 pts")
         if gap_r >= -2:
             pts += 0.5
         elif gap_r < -10:
@@ -2461,7 +2482,7 @@ def opportunity_banner(ticker: str, info: dict, summary: dict,
                                              else "#e74c3c")
     tooltip = ("Note 0-5 = décote (z-score) + score qualité + verdict "
                "« piège à valeur » + révisions des estimations sur 90 j + "
-               "cohérence décote. Horizon de lecture : 1 à 2 ans. "
+               "bénéfices vs cours. Horizon de lecture : 1 à 2 ans. "
                "≥ 3,5 : setup favorable à étudier ; 2-3,5 : intérêt "
                "partiel ; < 2 : décote absente ou justifiée.")
     return (f"<div style='border-left:4px solid {hexcolor};background:"
@@ -2534,8 +2555,10 @@ def view_principle() -> None:
                    "c'est les soldes d'été : statistiquement rare.")
     q3, q4 = st.columns(2)
     with q3, st.container(border=True):
-        st.markdown("**3 · Baisse justifiée ?** → **Cohérence décote**")
-        st.caption("Si l'entreprise continue de croître comme avant, une "
+        st.markdown("**3 · Baisse justifiée ?** → **Bénéfices vs cours**")
+        st.caption("La hausse d'une action = les bénéfices qui montent + "
+                   "ce que le marché accepte de payer pour eux. Si "
+                   "l'entreprise continue de croître comme avant, une "
                    "grosse décote est suspecte (le marché s'est trompé). "
                    "Si sa croissance s'est effondrée, la baisse est "
                    "logique.")

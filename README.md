@@ -81,10 +81,13 @@ Quatre vues :
 - **Analyse d'une valeur** : recherche (ticker ou nom, tapée directement
   dans la liste déroulante), **bandeau « 🎯 Opportunité 1-2 ans »**
   (note 0-5 combinant décote, score qualité, verdict piège à valeur,
-  révisions des estimations et cohérence — en tête de fiche), graphique
+  révisions des estimations et « bénéfices vs cours » — en tête de
+  fiche), graphique
   interactif du canal (zoom, survol)
-  avec le nom de la société en titre, ligne « ⚖️ Cohérence décote »
-  (croissance EPS médiane + rendement vs tendance prix), indicateur de
+  avec le nom de la société en titre, ligne « ⚖️ Bénéfices vs cours »
+  (décomposition de Bogle : tendance prix = fondamentaux — bénéfices +
+  dividende — + re-rating du multiple ; croissance EPS médiane +
+  rendement vs tendance prix), indicateur de
   profil de croissance, indicateurs clés (bêta, P/E, rendement, dette,
   marges, ROE, z-score).
 - **Galerie des listes** : tous les graphiques de la liste choisie côte
@@ -94,10 +97,13 @@ Quatre vues :
   sinon la première liste) — jamais « Toutes les valeurs ». Le
   **tableau compact est paginé** : seuls les fondamentaux de la page
   affichée sont calculés. Filtres par zone, tendance minimale, note
-  minimale, profil de croissance et « décote cohérente » à seuil choisissable (croissance EPS + rendement vs tendance prix : ≥ −2 pts stricte, ≥ −5 pts souple, ≥ −10 pts élimine les décotes suspectes). Le bouton
+  minimale, profil de croissance et « bénéfices vs cours » à seuil
+  choisissable (croissance EPS + rendement vs tendance prix : ≥ −2 pts
+  stricte, ≥ −5 pts souple, ≥ −10 pts élimine les tendances non adossées
+  aux bénéfices). Le bouton
   **« 🎯 Opportunités »** (en-tête de la galerie) applique d'un clic la
-  short-list : toutes les zones de décote + note ≥ 5 ★ + décote
-  cohérente (≥ −5 pts).
+  short-list : toutes les zones de décote + note ≥ 5 ★ + « bénéfices
+  vs cours » (≥ −5 pts).
 - **Gestion des listes** : création, renommage, suppression et favori
   dans un popover « ⚙️ Gérer » ; ajout de valeurs par un multiselect
   avec recherche (à gauche), retrait par le multiselect des membres (à
@@ -110,7 +116,7 @@ Quatre vues :
   zone (appliquées aux graphiques, compteurs et listes), seuils des
   profils de croissance, et **glossaire** des indicateurs (canal, z-score,
   zones, P/E, rendement, payout, Dette/FP, marge op., ROE, score qualité,
-  cohérence décote, consensus…). Sauvegardés dans `data/settings.json`.
+  bénéfices vs cours, consensus…). Sauvegardés dans `data/settings.json`.
 
 Profils de croissance (croissance annuelle du CA, Yahoo) :
 Profils établis sur la croissance du bénéfice par action (médiane ~3
@@ -168,7 +174,8 @@ Autres fonctionnalités :
   limiter la recherche aux valeurs d'une liste choisie.
 - **Filtres de galerie** regroupés dans un expander repliable en haut de
   page : filtres principaux (zone, tendance min., note min., profil,
-  décote cohérente à seuil choisissable), filtres par colonne du tableau (texte « contient »
+  « bénéfices vs cours » à seuil choisissable), filtres par colonne du
+  tableau (texte « contient »
   ; numériques `>`, `>=`, `<`, `<=`, `=`) et favoris de filtres — le
   choix dans le selectbox « ⭐ Favori » applique le favori immédiatement,
   un champ + bouton permet de sauver les filtres courants (y compris
