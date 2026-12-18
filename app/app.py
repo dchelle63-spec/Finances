@@ -1768,7 +1768,7 @@ def view_gallery() -> None:
             format_func=lambda v: "—" if v == 0 else f"≥ {v} ★", key="gal_score")
         f5, f6, f7 = st.columns(3)
         opp_level = f5.selectbox(
-            "Opp. min.", OPPORTUNITY_OPTIONS, key="gal_opp",
+            "Opportunité. min.", OPPORTUNITY_OPTIONS, key="gal_opp",
             help="Note « Opportunité 1-2 ans » (0-5) du bandeau de fiche : "
                  "décote + qualité + piège + révisions + bénéfices vs cours. "
                  "Les valeurs sans décote ou sans canal sont écartées.")
