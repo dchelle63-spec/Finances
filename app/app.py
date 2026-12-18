@@ -1932,6 +1932,15 @@ def view_gallery() -> None:
                                          if (profile := growth_class(
                                              info, get_statements(ticker)))
                                          else "")
+                        opp_pts, _ = opportunity_breakdown(
+                            ticker, info, zm.get(ticker, {}).get("zscore"),
+                            trend, score, max_score)
+                        opp_str = (f"{opp_pts:.1f}".replace(".", ",")
+                                   .replace(",0", "")
+                                   if opp_pts is not None else None)
+                        opp_hex = ("#2ecc71" if (opp_pts or 0) >= 3.5
+                                   else "#f39c12" if (opp_pts or 0) >= 2
+                                   else "#e74c3c")
                         st.markdown(
                             f"<div style='font-size:0.95rem;line-height:1.3'>"
                             f"<b>{display_name(ticker)} ({ticker})</b> "
@@ -1940,6 +1949,9 @@ def view_gallery() -> None:
                             f"{score}/{max_score}</b>"
                             f" · <b style='color:{trend_color}'>{arrow} {trend_str}</b>"
                             + (f" · {profile_short}" if profile_short else "")
+                            + (f" · 🎯 <b style='color:{opp_hex}' "
+                               f"title=\"Opportunité 1-2 ans : {opp_str}/5\">"
+                               f"{opp_str}</b>" if opp_str else "")
                             + "</div>",
                             unsafe_allow_html=True)
                     with head_link:
@@ -2428,7 +2440,7 @@ def opportunity_banner(ticker: str, info: dict, summary: dict,
                 f"#fafbff;padding:6px 12px;border-radius:6px;font-size:"
                 f"0.95rem;line-height:1.5' title='La note d'opportunité "
                 f"n\\'est calculée qu\\'en décote : ici le cours est au-dessus "
-                f"de sa tendance'><b>🎯 Opportunité 1-2 ans : —</b> "
+                f"de sa tendance'><b>🎯 Opportunité : —</b> "
                 f"· pas de décote ({parts[0]}) : rien à acheter en "
                 f"« soldes » pour l'instant <a href='?view=glossaire' "
                 f"style='color:#2563eb;text-decoration:none;font-size:"
@@ -2438,13 +2450,13 @@ def opportunity_banner(ticker: str, info: dict, summary: dict,
                                              else "#e74c3c")
     tooltip = ("Note 0-5 = décote (z-score) + score qualité + verdict "
                "« piège à valeur » + révisions des estimations sur 90 j + "
-               "cohérence décote. ≥ 3,5 : setup favorable à étudier ; "
-               "2-3,5 : intérêt partiel ; < 2 : décote absente ou "
-               "justifiée.")
+               "cohérence décote. Horizon de lecture : 1 à 2 ans. "
+               "≥ 3,5 : setup favorable à étudier ; 2-3,5 : intérêt "
+               "partiel ; < 2 : décote absente ou justifiée.")
     return (f"<div style='border-left:4px solid {hexcolor};background:"
             f"#fafbff;padding:6px 12px;border-radius:6px;font-size:0.95rem;"
             f"line-height:1.5' title='{tooltip}'><b style='color:{hexcolor}'>"
-            f"🎯 Opportunité 1-2 ans : {label}/5</b> — {' · '.join(parts)} "
+            f"🎯 Opportunité : {label}/5</b> — {' · '.join(parts)} "
             f"<a href='?view=glossaire' style='color:#2563eb;text-decoration:"
             f"none;font-size:0.85rem'>📖 Glossaire</a></div>")
 
