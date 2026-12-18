@@ -94,10 +94,10 @@ Quatre vues :
   sinon la première liste) — jamais « Toutes les valeurs ». Le
   **tableau compact est paginé** : seuls les fondamentaux de la page
   affichée sont calculés. Filtres par zone, tendance minimale, note
-  minimale, profil de croissance et « décote cohérente » (croissance EPS + rendement ≥ tendance prix). Le bouton
+  minimale, profil de croissance et « décote cohérente » à seuil choisissable (croissance EPS + rendement vs tendance prix : ≥ −2 pts stricte, ≥ −5 pts souple, ≥ −10 pts élimine les décotes suspectes). Le bouton
   **« 🎯 Opportunités »** (en-tête de la galerie) applique d'un clic la
   short-list : toutes les zones de décote + note ≥ 5 ★ + décote
-  cohérente.
+  cohérente (≥ −5 pts).
 - **Gestion des listes** : création, renommage, suppression et favori
   dans un popover « ⚙️ Gérer » ; ajout de valeurs par un multiselect
   avec recherche (à gauche), retrait par le multiselect des membres (à
@@ -168,7 +168,7 @@ Autres fonctionnalités :
   limiter la recherche aux valeurs d'une liste choisie.
 - **Filtres de galerie** regroupés dans un expander repliable en haut de
   page : filtres principaux (zone, tendance min., note min., profil,
-  décote cohérente), filtres par colonne du tableau (texte « contient »
+  décote cohérente à seuil choisissable), filtres par colonne du tableau (texte « contient »
   ; numériques `>`, `>=`, `<`, `<=`, `=`) et favoris de filtres — le
   choix dans le selectbox « ⭐ Favori » applique le favori immédiatement,
   un champ + bouton permet de sauver les filtres courants (y compris

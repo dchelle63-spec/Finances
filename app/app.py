@@ -121,6 +121,7 @@ def get_prices(ticker: str, years: int | None) -> pd.DataFrame | None:
     needed_days = MAX_HISTORY_DAYS if years is None else years * 365.25
     if path.exists():
         df = pd.read_csv(path, parse_dates=["date"])
+        df.columns = [str(c).lower() for c in df.columns]
         if len(df) >= 2:
             span_days = (df["date"].iloc[-1] - df["date"].iloc[0]).days
             if span_days >= needed_days * 0.98:
@@ -554,7 +555,7 @@ def clear_all_filters() -> None:
     st.session_state["gal_trend"] = -50.0
     st.session_state["gal_growth"] = []
     st.session_state["gal_score"] = 0
-    st.session_state["gal_coherent"] = False
+    st.session_state["gal_coherent"] = "—"
     st.session_state["gal_preset_pick"] = "—"
     for field in COLUMN_FILTERS:
         st.session_state.pop(f"galcol_{field}", None)
@@ -572,6 +573,8 @@ def apply_filter_preset(presets: dict) -> None:
     for field in COLUMN_FILTERS:
         st.session_state.pop(f"galcol_{field}", None)
     for key, value in presets[pick].items():
+        if key == "gal_coherent" and isinstance(value, bool):
+            value = "≥ −2 pts" if value else "—"
         st.session_state[key] = value
 
 
@@ -591,7 +594,7 @@ def add_members(list_name: str, by_label: dict[str, str]) -> None:
 
 def filters_description(selected_zones: list, min_trend: float,
                         selected_growth: list, min_score: int,
-                        coherent_only: bool,
+                        coherent_level: str,
                         cfilters: dict[str, str]) -> str:
     """Résumé lisible des filtres galerie actifs (« » si aucun)."""
     parts = []
@@ -605,8 +608,8 @@ def filters_description(selected_zones: list, min_trend: float,
             GROWTH_LABELS[g] for g in selected_growth))
     if min_score:
         parts.append(f"Note ≥ {min_score} ★")
-    if coherent_only:
-        parts.append("Décote cohérente")
+    if coherent_level != "—":
+        parts.append(f"Décote cohérente {coherent_level}")
     parts.extend(f"{field} {query}" for field, query in cfilters.items())
     return " · ".join(parts)
 
@@ -1105,10 +1108,15 @@ def coherence_gap(trend_pct: float | None, info: dict,
 
 
 def coherence_filter(trend_pct: float | None, info: dict,
-                     statements: dict) -> bool:
-    """Vrai lorsque la croissance suit la tendance prix (écart ≥ −2 pts)."""
+                     statements: dict, threshold: float = -0.02) -> bool:
+    """Vrai lorsque la croissance suit la tendance prix (écart ≥ seuil)."""
     gap = coherence_gap(trend_pct, info, statements)
-    return gap is not None and gap >= -0.02
+    return gap is not None and gap >= threshold
+
+
+COHERENCE_OPTIONS = ["—", "≥ −2 pts", "≥ −5 pts", "≥ −10 pts"]
+COHERENCE_THRESHOLDS = {"≥ −2 pts": -0.02, "≥ −5 pts": -0.05,
+                        "≥ −10 pts": -0.10}
 
 
 def coherence_note(trend_pct: float | None, info: dict, statements: dict) -> str | None:
@@ -1628,7 +1636,7 @@ def view_gallery() -> None:
         st.session_state["gal_trend"] = -50.0
         st.session_state["gal_growth"] = []
         st.session_state["gal_score"] = 5
-        st.session_state["gal_coherent"] = True
+        st.session_state["gal_coherent"] = "≥ −5 pts"
         st.session_state["gal_preset_pick"] = "—"
         for field in COLUMN_FILTERS:
             st.session_state[f"galcol_{field}"] = (
@@ -1644,7 +1652,7 @@ def view_gallery() -> None:
         st.button("🎯 Opportunités", use_container_width=True,
                   on_click=apply_opportunities,
                   help="Décote (toutes zones vertes) + note ≥ 5 ★ + "
-                       "décote cohérente : la short-list à étudier.")
+                       "décote cohérente (≥ −5 pts) : la short-list à étudier.")
     with hfav:
         pick = st.selectbox("⭐ Favori (application immédiate)",
                             ["—"] + list(presets), key="gal_preset_pick",
@@ -1719,11 +1727,13 @@ def view_gallery() -> None:
         min_score = f4.selectbox(
             "Note min.", list(range(0, 10)),
             format_func=lambda v: "—" if v == 0 else f"≥ {v} ★", key="gal_score")
-        coherent_only = st.checkbox(
-            "Décote cohérente", key="gal_coherent",
-            help="Ne garder que les valeurs dont la croissance EPS médiane + "
-                 "le rendement suivent la tendance prix du canal "
-                 "(écart ≥ −2 pts) ; peut être long au premier calcul.")
+        coherent_level = st.selectbox(
+            "Décote cohérente", COHERENCE_OPTIONS, key="gal_coherent",
+            help="Garde les valeurs dont la croissance EPS médiane + le "
+                 "rendement expliquent la tendance prix du canal. ≥ −2 pts : "
+                 "stricte · ≥ −5 pts : souple · ≥ −10 pts : élimine seulement "
+                 "les décotes suspectes ; peut être long au premier calcul.")
+        coherent_only = coherent_level != "—"
         st.caption("Colonnes du tableau :")
         grid = st.columns(6)
         for i, field in enumerate(COLUMN_FILTERS):
@@ -1757,7 +1767,8 @@ def view_gallery() -> None:
                 if g is None or g[0] not in selected_growth:
                     return False
             if coherent_only and not coherence_filter(
-                    e["trend"], info, get_statements(t)):
+                    e["trend"], info, get_statements(t),
+                    COHERENCE_THRESHOLDS.get(coherent_level, -0.02)):
                 return False
             return True
         tickers = [t for t, ok in
@@ -1889,7 +1900,7 @@ def view_gallery() -> None:
     chart_height = min(560, max(140, int(1500 / cols_per_row * 0.55)))
 
     filters_desc = filters_description(
-        selected_zones, min_trend, selected_growth, min_score, coherent_only,
+        selected_zones, min_trend, selected_growth, min_score, coherent_level,
         cfilters)
     if filters_desc:
         st.caption("🔎 " + filters_desc)
