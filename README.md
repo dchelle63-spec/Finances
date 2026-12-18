@@ -173,9 +173,9 @@ Autres fonctionnalités :
 - **Recherche restreinte à une liste** : la vue analyse permet de
   limiter la recherche aux valeurs d'une liste choisie.
 - **Filtres de galerie** regroupés dans un expander repliable en haut de
-  page : filtres principaux (zone, tendance min., note min., profil,
-  « bénéfices vs cours » à seuil choisissable), filtres par colonne du
-  tableau (texte « contient »
+  page : filtres principaux sur deux lignes (zone, tendance min., note
+  min., profil / opportunité min., consensus, « bénéfices vs cours » à
+  seuil choisissable), filtres par colonne du tableau (texte « contient »
   ; numériques `>`, `>=`, `<`, `<=`, `=`) et favoris de filtres — le
   choix dans le selectbox « ⭐ Favori » applique le favori immédiatement,
   un champ + bouton permet de sauver les filtres courants (y compris

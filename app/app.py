@@ -5,6 +5,7 @@ Lancement depuis la racine du projet :
 """
 
 import json
+import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -421,15 +422,15 @@ def _fmt_cell(spec: str):
     return fmt
 
 
-COLUMN_FILTERS = ["Valeur", "Profil", "Score", "Opp.", "Qualité %",
+COLUMN_FILTERS = ["Valeur", "Profil", "Score", "Qualité %",
                   "Cours (€)", "Jour %",
                   "P/E",
                   "Rendement %", "Rend vs moy5 (pts)", "Payout %", "Dette/FP",
                   "Marge op. %", "ROE %", "Croissance CA %",
-                  "Croissance bénéf. %", "Bêta", "Z-score", "Zone",
-                  "Tendance %/an", "Consensus", "Potentiel %",
+                  "Croissance bénéf. %", "Bêta", "Z-score",
+                  "Tendance %/an", "Potentiel %",
                   "Critères manqués"]
-CATEGORICAL_TABLE_COLS = {"Zone"}
+CATEGORICAL_TABLE_COLS: set[str] = set()
 MAX_TABLE_ROWS = 200
 
 
@@ -447,6 +448,19 @@ def _filter_match(value, query: str) -> bool:
                 return {">=": v >= threshold, "<=": v <= threshold,
                         ">": v > threshold, "<": v < threshold,
                         "=": v == threshold}[op]
+    if isinstance(value, str):
+        m = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*/\s*\d+", value.strip())
+        if m:
+            for op in (">=", "<=", ">", "<", "="):
+                if query.startswith(op):
+                    try:
+                        threshold = float(query[len(op):].replace(",", "."))
+                    except ValueError:
+                        return True
+                    v = float(m.group(1).replace(",", "."))
+                    return {">=": v >= threshold, "<=": v <= threshold,
+                            ">": v > threshold, "<": v < threshold,
+                            "=": v == threshold}[op]
     return query.lower() in str(value).lower()
 
 
@@ -556,6 +570,8 @@ def clear_all_filters() -> None:
     st.session_state["gal_growth"] = []
     st.session_state["gal_score"] = 0
     st.session_state["gal_coherent"] = "—"
+    st.session_state["gal_opp"] = "—"
+    st.session_state["gal_consensus"] = []
     st.session_state["gal_preset_pick"] = "—"
     for field in COLUMN_FILTERS:
         st.session_state.pop(f"galcol_{field}", None)
@@ -575,6 +591,8 @@ def apply_filter_preset(presets: dict) -> None:
     for key, value in presets[pick].items():
         if key == "gal_coherent" and isinstance(value, bool):
             value = "≥ −2 pts" if value else "—"
+        if key.startswith("galcol_") and key[len("galcol_"):] not in COLUMN_FILTERS:
+            continue
         st.session_state[key] = value
 
 
@@ -594,7 +612,8 @@ def add_members(list_name: str, by_label: dict[str, str]) -> None:
 
 def filters_description(selected_zones: list, min_trend: float,
                         selected_growth: list, min_score: int,
-                        coherent_level: str,
+                        coherent_level: str, opp_level: str,
+                        selected_consensus: list,
                         cfilters: dict[str, str]) -> str:
     """Résumé lisible des filtres galerie actifs (« » si aucun)."""
     parts = []
@@ -610,6 +629,10 @@ def filters_description(selected_zones: list, min_trend: float,
         parts.append(f"Note ≥ {min_score} ★")
     if coherent_level != "—":
         parts.append(f"Bénéfices vs cours {coherent_level}")
+    if opp_level != "—":
+        parts.append(f"Opp. {opp_level}")
+    if selected_consensus:
+        parts.append("Consensus : " + ", ".join(selected_consensus))
     parts.extend(f"{field} {query}" for field, query in cfilters.items())
     return " · ".join(parts)
 
@@ -1117,6 +1140,10 @@ def coherence_filter(trend_pct: float | None, info: dict,
 COHERENCE_OPTIONS = ["—", "≥ −2 pts", "≥ −5 pts", "≥ −10 pts"]
 COHERENCE_THRESHOLDS = {"≥ −2 pts": -0.02, "≥ −5 pts": -0.05,
                         "≥ −10 pts": -0.10}
+OPPORTUNITY_OPTIONS = ["—", "≥ 1", "≥ 2", "≥ 3", "≥ 3,5", "≥ 4"]
+OPPORTUNITY_THRESHOLDS = {"≥ 1": 1.0, "≥ 2": 2.0, "≥ 3": 3.0,
+                          "≥ 3,5": 3.5, "≥ 4": 4.0}
+CONSENSUS_OPTIONS = list(REC_FR.values()) + ["Sans avis"]
 
 
 def coherence_note(trend_pct: float | None, info: dict, statements: dict) -> str | None:
@@ -1693,7 +1720,9 @@ def view_gallery() -> None:
                 "gal_trend": st.session_state.get("gal_trend", -50.0),
                 "gal_growth": st.session_state.get("gal_growth", []),
                 "gal_score": st.session_state.get("gal_score", 0),
-                "gal_coherent": st.session_state.get("gal_coherent", False),
+                "gal_coherent": st.session_state.get("gal_coherent", "—"),
+                "gal_opp": st.session_state.get("gal_opp", "—"),
+                "gal_consensus": st.session_state.get("gal_consensus", []),
             }
             for field in COLUMN_FILTERS:
                 key = f"galcol_{field}"
@@ -1711,7 +1740,8 @@ def view_gallery() -> None:
             st.caption("Univers suivi **+ candidats PEA** (Euronext Paris "
                        "≥ 50 M€). Les candidats n'ont pas de zone ni de "
                        "tendance calculée : ils n'apparaissent que sans "
-                       "filtre de zone / tendance / cohérence.")
+                       "filtre principal (zone, tendance, note, opportunité, "
+                       "consensus, bénéfices vs cours).")
     else:
         tickers = list(lists[chosen])
     with st.expander("🔎 Filtres", expanded=False):
@@ -1736,7 +1766,17 @@ def view_gallery() -> None:
         min_score = f4.selectbox(
             "Note min.", list(range(0, 10)),
             format_func=lambda v: "—" if v == 0 else f"≥ {v} ★", key="gal_score")
-        coherent_level = st.selectbox(
+        f5, f6, f7 = st.columns(3)
+        opp_level = f5.selectbox(
+            "Opp. min.", OPPORTUNITY_OPTIONS, key="gal_opp",
+            help="Note « Opportunité 1-2 ans » (0-5) du bandeau de fiche : "
+                 "décote + qualité + piège + révisions + bénéfices vs cours. "
+                 "Les valeurs sans décote ou sans canal sont écartées.")
+        selected_consensus = f6.multiselect(
+            "Consensus", CONSENSUS_OPTIONS, key="gal_consensus",
+            help="Recommandation moyenne des analystes (Yahoo). « Sans avis » "
+                 "= pas de recommandation publiée.")
+        coherent_level = f7.selectbox(
             "Bénéfices vs cours", COHERENCE_OPTIONS, key="gal_coherent",
             help="Garde les valeurs dont la hausse de cours s'explique par "
                  "les fondamentaux. Décomposition de Bogle : sur longue "
@@ -1760,6 +1800,8 @@ def view_gallery() -> None:
     n_active = (len(selected_zones) + len(selected_growth)
                 + (1 if min_trend > -50.0 else 0)
                 + (1 if min_score else 0) + (1 if coherent_only else 0)
+                + (1 if opp_level != "—" else 0)
+                + len(selected_consensus)
                 + len(cfilters))
     if n_active:
         def visible(t: str) -> bool:
@@ -1771,9 +1813,20 @@ def view_gallery() -> None:
             if e["trend"] < min_trend:
                 return False
             info = get_info(t)
-            if min_score:
-                sc, _, _ = get_score(t, info, e.get("zscore"))
-                if sc < min_score:
+            sc = mx = 0
+            if min_score or opp_level != "—":
+                sc, mx, _ = get_score(t, info, e.get("zscore"))
+                if min_score and sc < min_score:
+                    return False
+            if selected_consensus:
+                rec = REC_FR.get(info.get("recommendationKey"), "Sans avis")
+                if rec not in selected_consensus:
+                    return False
+            if opp_level != "—":
+                pts, _ = opportunity_breakdown(
+                    t, info, e.get("zscore"), e.get("trend"), sc, mx)
+                if pts is None or pts < OPPORTUNITY_THRESHOLDS.get(
+                        opp_level, 0.0):
                     return False
             if selected_growth:
                 g = growth_class(info, get_statements(t))
@@ -1914,7 +1967,7 @@ def view_gallery() -> None:
 
     filters_desc = filters_description(
         selected_zones, min_trend, selected_growth, min_score, coherent_level,
-        cfilters)
+        opp_level, selected_consensus, cfilters)
     if filters_desc:
         st.caption("🔎 " + filters_desc)
 
@@ -2429,8 +2482,10 @@ def opportunity_breakdown(ticker: str, info: dict, zscore: float | None,
     Retourne (None, [décote]) si pas de décote (z > 0 ou inconnu) :
     la note n'a de sens qu'en zone de « soldes ».
     """
+    if zscore is None:
+        return None, ["pas de canal, décote inconnue"]
     parts = [f"Décote {zscore:+.1f}σ"]
-    if zscore is None or zscore > 0:
+    if zscore > 0:
         return None, parts
     pts = 0.0
     if zscore <= -2:
