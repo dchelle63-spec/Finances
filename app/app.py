@@ -572,7 +572,6 @@ def clear_all_filters() -> None:
     st.session_state["gal_coherent"] = "—"
     st.session_state["gal_opp"] = "—"
     st.session_state["gal_consensus"] = []
-    st.session_state["gal_decote"] = "—"
     st.session_state["gal_piege"] = []
     st.session_state["gal_revisions"] = "—"
     st.session_state["gal_trend"] = "—"
@@ -618,7 +617,7 @@ def add_members(list_name: str, by_label: dict[str, str]) -> None:
 
 def filters_description(selected_zones: list, selected_growth: list,
                         min_score: int, coherent_level: str, opp_level: str,
-                        selected_consensus: list, decote_level: str,
+                        selected_consensus: list,
                         selected_trap: list, rev_level: str,
                         trend_level: str,
                         cfilters: dict[str, str]) -> str:
@@ -634,8 +633,6 @@ def filters_description(selected_zones: list, selected_growth: list,
             GROWTH_LABELS[g] for g in selected_growth))
     if min_score:
         parts.append(f"Qualité ≥ {min_score} ★")
-    if decote_level != "—":
-        parts.append(f"Décote {decote_level}")
     if selected_trap:
         parts.append("Piège : " + ", ".join(selected_trap))
     if rev_level != "—":
@@ -1163,8 +1160,6 @@ TRAP_LABELS = {"vert": "🟢 Aucun signal", "gris": "⚪ Indéterminé",
 TRAP_OPTIONS = list(TRAP_LABELS.values())
 TRAP_COLORS = {"🟢": "#2ecc71", "⚪": "#888888", "🟠": "#f39c12",
                "🔴": "#e74c3c"}
-DECOTE_OPTIONS = ["—", "≤ 0 σ", "≤ −1σ", "≤ −2σ"]
-DECOTE_THRESHOLDS = {"≤ 0 σ": 0.0, "≤ −1σ": -1.0, "≤ −2σ": -2.0}
 REVISIONS_OPTIONS = ["—", "≥ +2 %", "≥ 0 %", "> −5 %"]
 TREND_OPTIONS = ["—"] + [str(i) for i in range(2, 31, 2)]
 
@@ -1692,7 +1687,6 @@ def view_gallery() -> None:
     def apply_opportunities() -> None:
         st.session_state["gal_zones"] = ["extreme_low", "strong_discount",
                                          "discount"]
-        st.session_state["gal_decote"] = "—"
         st.session_state["gal_trend"] = "—"
         st.session_state["gal_growth"] = []
         st.session_state["gal_score"] = 5
@@ -1747,7 +1741,6 @@ def view_gallery() -> None:
                 "gal_coherent": st.session_state.get("gal_coherent", "—"),
                 "gal_opp": st.session_state.get("gal_opp", "—"),
                 "gal_consensus": st.session_state.get("gal_consensus", []),
-                "gal_decote": st.session_state.get("gal_decote", "—"),
                 "gal_piege": st.session_state.get("gal_piege", []),
                 "gal_revisions": st.session_state.get("gal_revisions", "—"),
             }
@@ -1792,9 +1785,12 @@ def view_gallery() -> None:
             format_func=lambda v: "—" if v == 0 else f"≥ {v} ★", key="gal_score",
             help="Score qualité (critères respectés ÷ évaluables). Barème "
                  "opportunité : ≥ 80 % du max +1 · ≥ 60 % +0,5.")
-        decote_level = c2.selectbox(
-            "2️⃣ Décote (z-score)", DECOTE_OPTIONS, key="gal_decote",
-            help="Position du cours dans le canal de régression. Barème "
+        selected_zones = c2.multiselect(
+            "2️⃣ Décote/Surcote (z-score)", list(ZONE_LABELS),
+            format_func=lambda k: ZONE_LABELS[k], key="gal_zones",
+            help="Position du cours dans le canal de régression, en "
+                 "écarts-types : décote extrême (≤ −2σ), décote forte "
+                 "(≤ −1σ), décote (< 0 σ), surcotes (> 0 σ). Barème "
                  "opportunité : ≤ −2σ +2 · ≤ −1σ +1 · ≤ 0 +0,5.")
         coherent_level = c3.selectbox(
             "3️⃣ ⚖️ Bénéfices vs cours", COHERENCE_OPTIONS, key="gal_coherent",
@@ -1815,18 +1811,15 @@ def view_gallery() -> None:
             help="Révisions des estimations de bénéfice sur 90 jours "
                  "(pire révision retenue). Barème opportunité : ≥ +2 % "
                  "+0,5 · −2 à +2 % 0 · −2 à −5 % −0,5 · ≤ −5 % −1.")
-        d1, d2, d3, d4 = st.columns(4)
-        selected_zones = d1.multiselect("Zone", list(ZONE_LABELS),
-                                        format_func=lambda k: ZONE_LABELS[k],
-                                        key="gal_zones")
-        selected_consensus = d2.multiselect(
+        d1, d2, d3 = st.columns(3)
+        selected_consensus = d1.multiselect(
             "🫱🏻‍🫲🏼 Consensus", CONSENSUS_OPTIONS, key="gal_consensus",
             help="Recommandation moyenne des analystes (Yahoo). « Sans avis » "
                  "= pas de recommandation publiée.")
-        selected_growth = d3.multiselect(
+        selected_growth = d2.multiselect(
             "Profil de croissance", list(GROWTH_LABELS),
             format_func=lambda k: GROWTH_LABELS[k], key="gal_growth")
-        trend_level = d4.selectbox(
+        trend_level = d3.selectbox(
             "📉 Tendance min. (%/an)", TREND_OPTIONS, key="gal_trend",
             help="Croissance annuelle du cours sur le canal (régression "
                  "logarithmique, toutes périodes).")
@@ -1844,7 +1837,6 @@ def view_gallery() -> None:
     n_active = (len(selected_zones) + len(selected_growth)
                 + (1 if min_score else 0) + (1 if coherent_only else 0)
                 + (1 if opp_level != "—" else 0)
-                + (1 if decote_level != "—" else 0)
                 + (1 if rev_level != "—" else 0)
                 + (1 if trend_level != "—" else 0)
                 + len(selected_trap) + len(selected_consensus)
@@ -1856,10 +1848,6 @@ def view_gallery() -> None:
                 return False
             if selected_zones and e["zone"] not in selected_zones:
                 return False
-            if decote_level != "—":
-                z = e.get("zscore")
-                if z is None or z > DECOTE_THRESHOLDS.get(decote_level, 0.0):
-                    return False
             if trend_level != "—" and e["trend"] < float(trend_level):
                 return False
             info = get_info(t)
@@ -2035,7 +2023,7 @@ def view_gallery() -> None:
 
     filters_desc = filters_description(
         selected_zones, selected_growth, min_score, coherent_level, opp_level,
-        selected_consensus, decote_level, selected_trap, rev_level,
+        selected_consensus, selected_trap, rev_level,
         trend_level, cfilters)
     if filters_desc:
         st.caption("🔎 " + filters_desc)

@@ -175,11 +175,12 @@ Autres fonctionnalités :
 - **Filtres de galerie** regroupés dans un expander repliable en haut de
   page : filtres principaux en 4 zones — 1) 🎯 opportunité min. (la
   synthèse, seule en tête) ; 2) les 5 critères numérotés du barème
-  (1️⃣ qualité min., 2️⃣ décote z-score ≤ 0 σ / ≤ −1σ / ≤ −2σ,
+  (1️⃣ qualité min., 2️⃣ décote/surcote (z-score, zones) : décote
+  extrême ≤ −2σ, décote forte ≤ −1σ, décote, surcotes,
   3️⃣ « bénéfices vs cours », 4️⃣ piège à valeur 🟢⚪🟠🔴,
   5️⃣ révisions EPS 90 j) ; 3) consensus, profil de croissance,
-  tendance min. par pas de 2 (2-30 %) et zone ; 4) filtres par
-  colonne du tableau, sur une seule ligne
+  tendance min. par pas de 2 (2-30 %) ; 4) filtres par colonne du
+  tableau, sur une seule ligne
   (texte « contient »
   ; numériques `>`, `>=`, `<`, `<=`, `=`). Le verdict « piège à valeur »
   est affiché en couleur dans le tableau (colonne Piège) et sur les
