@@ -567,8 +567,6 @@ GROWTH_LABELS = {
 def clear_all_filters() -> None:
     """Callback « ↺ Tout effacer » et selectbox « — » : remet tous les
     filtres à zéro (appelé avant l'instanciation des widgets)."""
-    st.session_state["gal_zones"] = []
-    st.session_state["gal_trend"] = -50.0
     st.session_state["gal_growth"] = []
     st.session_state["gal_score"] = 0
     st.session_state["gal_coherent"] = "—"
@@ -618,7 +616,7 @@ def add_members(list_name: str, by_label: dict[str, str]) -> None:
     st.session_state[f"gest_add_{list_name}"] = []
 
 
-def filters_description(selected_zones: list, selected_growth: list,
+def filters_description(selected_growth: list,
                         min_score: int, coherent_level: str, opp_level: str,
                         selected_consensus: list, decote_level: str,
                         selected_trap: list, rev_level: str,
@@ -626,9 +624,6 @@ def filters_description(selected_zones: list, selected_growth: list,
                         cfilters: dict[str, str]) -> str:
     """Résumé lisible des filtres galerie actifs (« » si aucun)."""
     parts = []
-    if selected_zones:
-        parts.append("Zone : " + ", ".join(
-            ZONE_LABELS[z] for z in selected_zones))
     if trend_level != "—":
         parts.append(f"Tendance ≥ {trend_level} %/an")
     if selected_growth:
@@ -1692,8 +1687,7 @@ def view_gallery() -> None:
     presets = load_settings().get("filter_presets", {}).get("galerie", {})
 
     def apply_opportunities() -> None:
-        st.session_state["gal_zones"] = ["extreme_low", "strong_discount",
-                                         "discount"]
+        st.session_state["gal_decote"] = "≤ 0 σ"
         st.session_state["gal_trend"] = "—"
         st.session_state["gal_growth"] = []
         st.session_state["gal_score"] = 5
@@ -1712,7 +1706,7 @@ def view_gallery() -> None:
         st.markdown("&nbsp;", unsafe_allow_html=True)
         st.button("🎯 Opportunités", use_container_width=True,
                   on_click=apply_opportunities,
-                  help="Décote (toutes zones vertes) + note ≥ 5 ★ + "
+                  help="Décote (≤ 0 σ) + qualité ≥ 5 ★ + "
                        "bénéfices vs cours (≥ −5 pts) : la short-list à étudier.")
     with hfav:
         pick = st.selectbox("⭐ Favori (application immédiate)",
@@ -1741,7 +1735,6 @@ def view_gallery() -> None:
                      help="Sauver les filtres actuels (y compris les colonnes) "
                           "comme favori") and preset_name.strip():
             preset = {
-                "gal_zones": st.session_state.get("gal_zones", []),
                 "gal_trend": st.session_state.get("gal_trend", "—"),
                 "gal_growth": st.session_state.get("gal_growth", []),
                 "gal_score": st.session_state.get("gal_score", 0),
@@ -1768,8 +1761,9 @@ def view_gallery() -> None:
             st.caption("Univers suivi **+ candidats PEA** (Euronext Paris "
                        "≥ 50 M€). Les candidats n'ont pas de zone ni de "
                        "tendance calculée : ils n'apparaissent que sans "
-                       "filtre principal (zone, tendance, note, opportunité, "
-                       "consensus, bénéfices vs cours).")
+                       "filtre principal (opportunité, décote, qualité, "
+                       "piège, révisions, consensus, tendance, bénéfices "
+                       "vs cours).")
     else:
         tickers = list(lists[chosen])
     with st.expander("🔎 Filtres", expanded=False):
@@ -1780,35 +1774,24 @@ def view_gallery() -> None:
                    on_click=clear_all_filters,
                    help="Remet tous les filtres (y compris les colonnes) "
                         "à zéro.")
-        g1, g2, g3, g4 = st.columns(4)
-        decote_level = g1.selectbox(
-            "1️⃣ Décote (z-score)", DECOTE_OPTIONS, key="gal_decote",
-            help="Position du cours dans le canal de régression. Barème "
-                 "opportunité : ≤ −2σ +2 · ≤ −1σ +1 · ≤ 0 +0,5.")
-        min_score = g2.selectbox(
-            "2️⃣ ⭐ Qualité min.", list(range(0, 10)),
+        o1, _o2, _o3 = st.columns(3)
+        opp_level = o1.selectbox(
+            "🎯 Opportunité min.", OPPORTUNITY_OPTIONS, key="gal_opp",
+            help="Note « Opportunité 1-2 ans » (0-5) du bandeau de fiche : "
+                 "synthèse des 5 critères ci-dessous. Les valeurs sans "
+                 "décote ou sans canal sont écartées.")
+        c1, c2, c3, c4, c5 = st.columns(5)
+        min_score = c1.selectbox(
+            "1️⃣ ⭐ Qualité min.", list(range(0, 10)),
             format_func=lambda v: "—" if v == 0 else f"≥ {v} ★", key="gal_score",
             help="Score qualité (critères respectés ÷ évaluables). Barème "
                  "opportunité : ≥ 80 % du max +1 · ≥ 60 % +0,5.")
-        selected_trap = g3.multiselect(
-            "3️⃣ 🪤 Piège à valeur", TRAP_OPTIONS, key="gal_piege",
-            help="Signaux d'érosion du modèle économique (marges, ROE, "
-                 "dette…). Barème opportunité : 🟢 +1 · 🟠 / ⚪ 0 · 🔴 −1.")
-        rev_level = g4.selectbox(
-            "4️⃣ 📈 Révisions EPS 90 j", REVISIONS_OPTIONS, key="gal_revisions",
-            help="Révisions des estimations de bénéfice sur 90 jours "
-                 "(pire révision retenue). Barème opportunité : ≥ +2 % "
-                 "+0,5 · −2 à +2 % 0 · −2 à −5 % −0,5 · ≤ −5 % −1.")
-        u1, u2, u3 = st.columns(3)
-        selected_growth = u1.multiselect(
-            "Profil de croissance", list(GROWTH_LABELS),
-            format_func=lambda k: GROWTH_LABELS[k], key="gal_growth")
-        trend_level = u2.selectbox(
-            "📉 Tendance min. (%/an)", TREND_OPTIONS, key="gal_trend",
-            help="Croissance annuelle du cours sur le canal (régression "
-                 "logarithmique, toutes périodes).")
-        coherent_level = u3.selectbox(
-            "⚖️ Bénéfices vs cours", COHERENCE_OPTIONS, key="gal_coherent",
+        decote_level = c2.selectbox(
+            "2️⃣ Décote (z-score)", DECOTE_OPTIONS, key="gal_decote",
+            help="Position du cours dans le canal de régression. Barème "
+                 "opportunité : ≤ −2σ +2 · ≤ −1σ +1 · ≤ 0 +0,5.")
+        coherent_level = c3.selectbox(
+            "3️⃣ ⚖️ Bénéfices vs cours", COHERENCE_OPTIONS, key="gal_coherent",
             help="Garde les valeurs dont la hausse de cours s'explique par "
                  "les fondamentaux. Décomposition de Bogle : sur longue "
                  "période, le rendement = croissance des bénéfices + "
@@ -1817,19 +1800,27 @@ def view_gallery() -> None:
                  "≥ −5 pts : souple · ≥ −10 pts : élimine seulement les "
                  "tendances non adossées aux bénéfices ; peut être long au "
                  "premier calcul.")
-        v1, v2, v3 = st.columns(3)
-        selected_zones = v1.multiselect("Zone", list(ZONE_LABELS),
-                                        format_func=lambda k: ZONE_LABELS[k],
-                                        key="gal_zones")
-        opp_level = v2.selectbox(
-            "🎯 Opportunité min.", OPPORTUNITY_OPTIONS, key="gal_opp",
-            help="Note « Opportunité 1-2 ans » (0-5) du bandeau de fiche : "
-                 "synthèse des 4 critères ci-dessus + bénéfices vs cours. "
-                 "Les valeurs sans décote ou sans canal sont écartées.")
-        selected_consensus = v3.multiselect(
+        selected_trap = c4.multiselect(
+            "4️⃣ 🪤 Piège à valeur", TRAP_OPTIONS, key="gal_piege",
+            help="Signaux d'érosion du modèle économique (marges, ROE, "
+                 "dette…). Barème opportunité : 🟢 +1 · 🟠 / ⚪ 0 · 🔴 −1.")
+        rev_level = c5.selectbox(
+            "5️⃣ 📈 Révisions EPS 90 j", REVISIONS_OPTIONS, key="gal_revisions",
+            help="Révisions des estimations de bénéfice sur 90 jours "
+                 "(pire révision retenue). Barème opportunité : ≥ +2 % "
+                 "+0,5 · −2 à +2 % 0 · −2 à −5 % −0,5 · ≤ −5 % −1.")
+        d1, d2, d3 = st.columns(3)
+        selected_consensus = d1.multiselect(
             "🫱🏻‍🫲🏼 Consensus", CONSENSUS_OPTIONS, key="gal_consensus",
             help="Recommandation moyenne des analystes (Yahoo). « Sans avis » "
                  "= pas de recommandation publiée.")
+        selected_growth = d2.multiselect(
+            "Profil de croissance", list(GROWTH_LABELS),
+            format_func=lambda k: GROWTH_LABELS[k], key="gal_growth")
+        trend_level = d3.selectbox(
+            "📉 Tendance min. (%/an)", TREND_OPTIONS, key="gal_trend",
+            help="Croissance annuelle du cours sur le canal (régression "
+                 "logarithmique, toutes périodes).")
         coherent_only = coherent_level != "—"
         st.caption("Colonnes du tableau :")
         grid = st.columns(6)
@@ -1841,7 +1832,7 @@ def view_gallery() -> None:
                 else:
                     st.text_input(field, key=f"galcol_{field}")
     cfilters = column_filters_state()
-    n_active = (len(selected_zones) + len(selected_growth)
+    n_active = (len(selected_growth)
                 + (1 if min_score else 0) + (1 if coherent_only else 0)
                 + (1 if opp_level != "—" else 0)
                 + (1 if decote_level != "—" else 0)
@@ -1853,8 +1844,6 @@ def view_gallery() -> None:
         def visible(t: str) -> bool:
             e = zm.get(t)
             if not e:
-                return False
-            if selected_zones and e["zone"] not in selected_zones:
                 return False
             if decote_level != "—":
                 z = e.get("zscore")
@@ -2034,7 +2023,7 @@ def view_gallery() -> None:
     chart_height = min(560, max(140, int(1500 / cols_per_row * 0.55)))
 
     filters_desc = filters_description(
-        selected_zones, selected_growth, min_score, coherent_level, opp_level,
+        selected_growth, min_score, coherent_level, opp_level,
         selected_consensus, decote_level, selected_trap, rev_level,
         trend_level, cfilters)
     if filters_desc:
