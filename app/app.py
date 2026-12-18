@@ -1764,16 +1764,16 @@ def view_gallery() -> None:
                                          format_func=lambda k: GROWTH_LABELS[k],
                                          key="gal_growth")
         min_score = f4.selectbox(
-            "Note min.", list(range(0, 10)),
+            "★ Note min.", list(range(0, 10)),
             format_func=lambda v: "—" if v == 0 else f"≥ {v} ★", key="gal_score")
         f5, f6, f7 = st.columns(3)
         opp_level = f5.selectbox(
-            "Opportunité. min.", OPPORTUNITY_OPTIONS, key="gal_opp",
+            "🎯 Opportunité. min.", OPPORTUNITY_OPTIONS, key="gal_opp",
             help="Note « Opportunité 1-2 ans » (0-5) du bandeau de fiche : "
                  "décote + qualité + piège + révisions + bénéfices vs cours. "
                  "Les valeurs sans décote ou sans canal sont écartées.")
         selected_consensus = f6.multiselect(
-            "Consensus", CONSENSUS_OPTIONS, key="gal_consensus",
+            "🤝 Consensus", CONSENSUS_OPTIONS, key="gal_consensus",
             help="Recommandation moyenne des analystes (Yahoo). « Sans avis » "
                  "= pas de recommandation publiée.")
         coherent_level = f7.selectbox(
