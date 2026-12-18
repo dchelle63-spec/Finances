@@ -22,7 +22,7 @@ from analysis.screener import (DEFAULT_THRESHOLDS,  # noqa: E402
                                dividend_yield_5y_fraction,  # noqa: E402
                                earnings_growth_median, quality_score)
 from app.logos import fetch_logo_bytes, logo_data_uri  # noqa: E402
-from app.settings import load_settings, save_settings  # noqa: E402
+from app.settings import load_settings, read_json, save_settings  # noqa: E402
 from config.universe import UNIVERSE  # noqa: E402
 from importer import events as events_importer  # noqa: E402
 from importer import eodhd as eodhd_importer  # noqa: E402
@@ -46,7 +46,7 @@ st.set_page_config(page_title="Screener PEA", page_icon=":chart:", layout="wide"
 @st.cache_data(ttl=600, show_spinner=False)
 def load_watchlists() -> dict[str, list[dict]]:
     if WATCHLISTS_FILE.exists():
-        return json.loads(WATCHLISTS_FILE.read_text())
+        return read_json(WATCHLISTS_FILE)
     return {}
 
 
@@ -57,7 +57,7 @@ def load_extra_universe() -> dict:
     path = DATA_DIR / "universe_extra.json"
     if path.exists():
         try:
-            return json.loads(path.read_text())
+            return read_json(path)
         except (json.JSONDecodeError, OSError):
             return {}
     return {}
@@ -91,7 +91,7 @@ def display_name(ticker: str) -> str:
 def load_lists() -> dict[str, list[str]]:
     lists: dict[str, list[str]] = {}
     if LISTS_FILE.exists():
-        lists = json.loads(LISTS_FILE.read_text())
+        lists = read_json(LISTS_FILE)
     for name, entries in load_watchlists().items():
         tickers = [e["ticker"] for e in entries]
         existing = lists.get(name, [])
@@ -649,7 +649,7 @@ def zone_map(years) -> dict:
 
 def load_snapshot() -> dict:
     if SNAPSHOT_FILE.exists():
-        return json.loads(SNAPSHOT_FILE.read_text())
+        return read_json(SNAPSHOT_FILE)
     return {}
 
 

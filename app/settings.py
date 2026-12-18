@@ -10,6 +10,20 @@ from pathlib import Path
 
 SETTINGS_FILE = Path(__file__).resolve().parent.parent / "data" / "settings.json"
 
+def read_json(path: Path):
+    """Lit un JSON local : UTF-8 d'abord, repli ANSI Windows (cp1252).
+
+    Les fichiers data/ peuvent avoir été écrits par Excel ou Notepad en
+    ANSI ; Python 3.15 lit l'UTF-8 par défaut, d'où ce repli.
+    """
+    for enc in ("utf-8", "cp1252", "latin-1"):
+        try:
+            return json.loads(path.read_text(encoding=enc))
+        except UnicodeDecodeError:
+            continue
+    return json.loads(path.read_text(encoding="utf-8", errors="replace"))
+
+
 DEFAULTS = {
     "strong_sigma": 1.0,
     "extreme_sigma": 2.0,
@@ -60,7 +74,7 @@ def load_settings() -> dict:
         return copy.deepcopy(_CACHE["value"])
     settings = json.loads(json.dumps(DEFAULTS))
     if SETTINGS_FILE.exists():
-        user = json.loads(SETTINGS_FILE.read_text())
+        user = read_json(SETTINGS_FILE)
         for key_name, value in user.items():
             if isinstance(value, dict) and isinstance(settings.get(key_name), dict):
                 settings[key_name].update(value)
