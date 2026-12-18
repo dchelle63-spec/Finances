@@ -173,10 +173,16 @@ Autres fonctionnalités :
 - **Recherche restreinte à une liste** : la vue analyse permet de
   limiter la recherche aux valeurs d'une liste choisie.
 - **Filtres de galerie** regroupés dans un expander repliable en haut de
-  page : filtres principaux sur deux lignes (zone, tendance min., note
-  min., profil / opportunité min., consensus, « bénéfices vs cours » à
-  seuil choisissable), filtres par colonne du tableau (texte « contient »
-  ; numériques `>`, `>=`, `<`, `<=`, `=`) et favoris de filtres — le
+  page : filtres principaux en 4 zones — 1) 🎯 opportunité min. (la
+  synthèse, seule en tête) ; 2) les 5 critères numérotés du barème
+  (1️⃣ qualité min., 2️⃣ décote z-score ≤ 0 σ / ≤ −1σ / ≤ −2σ,
+  3️⃣ « bénéfices vs cours », 4️⃣ piège à valeur 🟢⚪🟠🔴,
+  5️⃣ révisions EPS 90 j) ; 3) consensus, profil de croissance,
+  tendance min. en liste 1-30 % ; 4) filtres par colonne du tableau
+  (texte « contient »
+  ; numériques `>`, `>=`, `<`, `<=`, `=`). Le verdict « piège à valeur »
+  est affiché en couleur dans le tableau (colonne Piège) et sur les
+  vignettes (emoji après le badge 🎯). Favoris de filtres — le
   choix dans le selectbox « ⭐ Favori » applique le favori immédiatement,
   un champ + bouton permet de sauver les filtres courants (y compris
   tous les filtres de colonnes), un bouton « ↺ Tout effacer »
