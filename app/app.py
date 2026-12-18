@@ -17,7 +17,8 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from analysis.regression import channel_summary, regression_channel  # noqa: E402
-from analysis.screener import (dividend_yield_fraction,  # noqa: E402
+from analysis.screener import (DEFAULT_THRESHOLDS,  # noqa: E402
+                               dividend_yield_fraction,  # noqa: E402
                                dividend_yield_5y_fraction,  # noqa: E402
                                earnings_growth_median, quality_score)
 from app.logos import fetch_logo_bytes, logo_data_uri  # noqa: E402
@@ -2139,6 +2140,7 @@ GLOSSARY_SECTION_STYLES = {
     "Valorisation & dividende": ("💰", "#1e8449"),
     "Qualité financière": ("🏭", "#b9770e"),
     "Croissance & signaux": ("🌱", "#7d3c98"),
+    "Méthodes de calcul": ("🧮", "#1a1a2e"),
 }
 
 GLOSSARY_TERM_ICONS = {
@@ -2154,6 +2156,45 @@ GLOSSARY_TERM_ICONS = {
     "Couverture du dividende": "🛡️", "Révisions de consensus": "🔄",
     "Opportunité (1-2 ans)": "🎯",
 }
+
+def _calc_table(rows: list[tuple[str, str]], header: tuple[str, str]) -> str:
+    """Petit tableau HTML pour les méthodes de calcul du glossaire."""
+    head = "".join(f"<th style='padding:3px 8px;border:1px solid #dfe3ec;"
+                   f"text-align:left'>{h}</th>" for h in header)
+    body = "".join(
+        f"<tr><td style='padding:3px 8px;border:1px solid #e8ebf3;"
+        f"font-weight:600;white-space:nowrap'>{a}</td><td style='padding:"
+        f"3px 8px;border:1px solid #e8ebf3'>{b}</td></tr>" for a, b in rows)
+    return (f"<table style='border-collapse:collapse;width:100%;"
+            f"font-size:0.82rem;margin-top:5px'><tr style='background:"
+            f"#eef2fb'>{head}</tr>{body}</table>")
+
+
+_QUALITY_ROWS = [
+    ("Bêta", f"≤ {DEFAULT_THRESHOLDS['beta_max']:.1f}".replace(".", ",")),
+    ("Dette / FP", f"≤ {DEFAULT_THRESHOLDS['debt_to_equity_max']:.0f} %"),
+    ("Marge op. (médiane exercices)",
+     f"≥ {DEFAULT_THRESHOLDS['op_margin_min'] * 100:.0f} %"),
+    ("ROE (médiane exercices)",
+     f"≥ {DEFAULT_THRESHOLDS['roe_min'] * 100:.0f} %"),
+    ("Rendement",
+     f"≥ {DEFAULT_THRESHOLDS['dividend_yield_min'] * 100:.0f} %"),
+    ("Rendement vs moyenne 5 ans", "≥ moyenne"),
+    ("Dividende couvert par le FCF", "FCF ≥ dividende versé"),
+    ("Dividende sur 5 ans", "stable ou croissant"),
+    ("Z-score canal", f"≤ {DEFAULT_THRESHOLDS['zscore_max']:.0f}"),
+]
+
+_OPP_ROWS = [
+    ("Décote (z-score)", "≤ −2σ : +2 · ≤ −1σ : +1 · ≤ 0 : +0,5 · "
+                         "surcote : pas de note (« — »)"),
+    ("Score qualité", "≥ 80 % du max : +1 · ≥ 60 % : +0,5"),
+    ("Piège à valeur", "🟢 : +1 · 🟠 / ⚪ : 0 · 🔴 : −1"),
+    ("Révisions EPS 90 j", "≥ +2 % : +0,5 · −2 à +2 % : 0 · "
+                           "−2 à −5 % : −0,5 · ≤ −5 % : −1"),
+    ("Cohérence décote", "≥ −2 pts : +0,5 · −2 à −10 pts : −0,5 · "
+                         "< −10 pts : −1"),
+]
 
 GLOSSARY = [
     ("Canal & zones", [
@@ -2231,7 +2272,8 @@ GLOSSARY = [
          "Note sur N critères évaluables : bêta, Dette/FP, marge op., ROE, "
          "rendement ≥ 3 %, rendement ≥ moyenne 5 ans, dividende couvert par "
          "le FCF, dividende stable, z ≤ 0. Vise la qualité, pas la "
-         "valorisation : il se lit avec le z-score."),
+         "valorisation : il se lit avec le z-score. Barème détaillé : "
+         "section « Méthodes de calcul »."),
         ("FCF / Résultat net",
          "Free cash flow / bénéfice net (dernier exercice). Mesure la "
          "qualité comptable des bénéfices : > 80 %, les profits se "
@@ -2257,11 +2299,11 @@ GLOSSARY = [
          "décote sont un signal d'achat ; des révisions baissières "
          "(-5 % ou plus) répétées signalent un piège à valeur."),
         ("Opportunité (1-2 ans)",
-         "Note 0-5 en tête de fiche qui combine la décote (z-score), le "
-         "score qualité, le verdict « piège à valeur », les révisions des "
-         "estimations et la cohérence décote. ≥ 3,5 : setup favorable à "
-         "étudier ; 2 à 3,5 : intérêt partiel ; < 2 : décote absente ou "
-         "justifiée. Un indicateur de tri, pas un conseil d'achat."),
+         "Note 0-5 en tête de fiche combinant décote, score qualité, "
+         "verdict « piège à valeur », révisions des estimations et "
+         "cohérence décote. Barème détaillé : section « Méthodes de "
+         "calcul ». Lecture : ≥ 3,5 🟢 favorable · 2 à 3,5 🟠 intérêt "
+         "partiel · < 2 🔴 décote absente ou justifiée."),
     ]),
     ("Croissance & signaux", [
         ("Croissance CA / bénéfices",
@@ -2288,6 +2330,19 @@ GLOSSARY = [
          "Performance sur un an glissant et distance au plus haut des 52 "
          "dernières semaines. Contexte de momentum, utile pour repérer une "
          "chute brutale à mettre en regard des fondamentaux."),
+    ]),
+    ("Méthodes de calcul", [
+        ("Méthode : score qualité (X/N)",
+         "Score = critères <b>respectés</b> ÷ critères <b>évaluables</b> "
+         "(donnée absente = ignoré, non pénalisé). Seuils par défaut :"
+         + _calc_table(_QUALITY_ROWS, ("Critère", "Seuil"))
+         + "Vise la qualité, pas la valorisation : se lit avec le z-score."),
+        ("Méthode : score opportunité (0-5)",
+         "Somme des points ci-dessous, bornée à 0-5 :"
+         + _calc_table(_OPP_ROWS, ("Composante", "Barème"))
+         + "Lecture : ≥ 3,5 🟢 favorable à étudier · 2 à 3,5 🟠 intérêt "
+           "partiel · < 2 🔴 décote absente ou justifiée. Un indicateur "
+           "de tri, pas un conseil d'achat."),
     ]),
 ]
 
@@ -2478,19 +2533,35 @@ def view_principle() -> None:
 
 
 def render_glossary() -> None:
-    """Liste des définitions, par section (Réglages et page dédiée)."""
-    st.caption("Définitions des indicateurs affichés dans l'application. "
-               "Les seuils chiffrés cités sont ceux des réglages par défaut.")
+    """Glossaire : recherche + cartes colorées par section (Réglages et
+    page dédiée)."""
+    search = st.text_input("🔍 Rechercher un terme", "").strip().lower()
+    if search:
+        st.caption(f"Filtrage sur « {search} » — videz le champ pour tout "
+                   "afficher.")
     for section, entries in GLOSSARY:
+        visible = [(t, d) for t, d in entries
+                   if not search or search in t.lower()
+                   or search in d.lower() or search in section.lower()]
+        if not visible:
+            continue
         icon, color = GLOSSARY_SECTION_STYLES.get(section, ("📖", "#1a1a2e"))
-        st.markdown(f"<div style='font-weight:700;font-size:1.02rem;"
-                    f"color:{color};margin-top:0.35rem'>{icon} {section}</div>",
-                    unsafe_allow_html=True)
-        for term, definition in entries:
+        st.markdown(
+            f"<div style='font-weight:800;font-size:1.05rem;color:#fff;"
+            f"background:{color};padding:5px 14px;border-radius:8px;"
+            f"margin:0.7rem 0 0.3rem'>{icon} {section}</div>",
+            unsafe_allow_html=True)
+        for term, definition in visible:
             term_icon = GLOSSARY_TERM_ICONS.get(term, "•")
-            st.markdown(f"- {term_icon} <span style='color:{color};"
-                        f"font-weight:600'>{term}</span> — {definition}",
-                        unsafe_allow_html=True)
+            st.markdown(
+                f"<div style='border:1px solid #e3e6ee;border-left:4px "
+                f"solid {color};border-radius:8px;padding:7px 12px;"
+                f"margin-bottom:0.35rem;background:#fbfcff'>"
+                f"<div style='font-weight:700;color:{color};font-size:"
+                f"0.95rem'>{term_icon} {term}</div>"
+                f"<div style='font-size:0.85rem;line-height:1.55;"
+                f"margin-top:2px'>{definition}</div></div>",
+                unsafe_allow_html=True)
 
 
 def view_glossary_page() -> None:
