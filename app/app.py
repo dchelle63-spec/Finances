@@ -1771,7 +1771,7 @@ def view_gallery() -> None:
                  "décote + qualité + piège + révisions + bénéfices vs cours. "
                  "Les valeurs sans décote ou sans canal sont écartées.")
         selected_consensus = f6.multiselect(
-            "🫱🏻‍🫲🏼 Consensus", CONSENSUS_OPTIONS, key="gal_consensus",
+            "‍🧑‍💼 Consensus", CONSENSUS_OPTIONS, key="gal_consensus",
             help="Recommandation moyenne des analystes (Yahoo). « Sans avis » "
                  "= pas de recommandation publiée.")
         coherent_level = f7.selectbox(
