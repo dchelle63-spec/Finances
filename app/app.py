@@ -2342,7 +2342,9 @@ def opportunity_banner(ticker: str, info: dict, summary: dict,
     gap = coherence_gap(summary.get("annual_trend_pct"), info,
                         get_statements(ticker))
     if gap is not None:
-        parts.append(f"Cohérence {gap:+.0f} pts")
+        gap_r = round(gap * 100)
+        parts.append(f"Cohérence {gap_r:+d} pts".replace("+0", "0")
+                     if gap_r else "Cohérence 0 pts")
         if gap >= -2:
             pts += 0.5
         elif gap < -10:
