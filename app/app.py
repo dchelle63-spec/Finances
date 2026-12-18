@@ -420,7 +420,8 @@ def _fmt_cell(spec: str):
     return fmt
 
 
-COLUMN_FILTERS = ["Valeur", "Profil", "Score", "Cours (€)", "Jour %",
+COLUMN_FILTERS = ["Valeur", "Profil", "Score", "Opp.", "Qualité %",
+                  "Cours (€)", "Jour %",
                   "P/E",
                   "Rendement %", "Rend vs moy5 (pts)", "Payout %", "Dette/FP",
                   "Marge op. %", "ROE %", "Croissance CA %",
@@ -546,12 +547,27 @@ GROWTH_LABELS = {
 }
 
 
+def clear_all_filters() -> None:
+    """Callback « ↺ Tout effacer » et selectbox « — » : remet tous les
+    filtres à zéro (appelé avant l'instanciation des widgets)."""
+    st.session_state["gal_zones"] = []
+    st.session_state["gal_trend"] = -50.0
+    st.session_state["gal_growth"] = []
+    st.session_state["gal_score"] = 0
+    st.session_state["gal_coherent"] = False
+    st.session_state["gal_preset_pick"] = "—"
+    for field in COLUMN_FILTERS:
+        st.session_state.pop(f"galcol_{field}", None)
+
+
 def apply_filter_preset(presets: dict) -> None:
     """Callback du selectbox « ⭐ Favori » : applique le favori choisi
     (filtres principaux + filtres de colonnes) avant l'instanciation
-    des widgets (sinon Streamlit refuse)."""
+    des widgets (sinon Streamlit refuse). « — » (par défaut) efface
+    tous les filtres."""
     pick = st.session_state.get("gal_preset_pick")
     if pick not in presets:
+        clear_all_filters()
         return
     for field in COLUMN_FILTERS:
         st.session_state.pop(f"galcol_{field}", None)
@@ -1635,13 +1651,18 @@ def view_gallery() -> None:
                             on_change=apply_filter_preset, args=(presets,))
     with hdel:
         st.markdown("&nbsp;", unsafe_allow_html=True)
-        if pick != "—" and st.button("🗑️", use_container_width=True,
-                                     help=f"Effacer le favori « {pick} »"):
+
+        def delete_preset(name: str) -> None:
             settings = load_settings()
-            del settings["filter_presets"]["galerie"][pick]
+            del settings["filter_presets"]["galerie"][name]
             save_settings(settings)
-            st.session_state.pop("gal_preset_pick", None)
-            st.rerun()
+            st.session_state["gal_preset_pick"] = "—"
+
+        if pick != "—" and st.button(
+                "🗑️", use_container_width=True,
+                help=f"Effacer le favori « {pick} »",
+                on_click=delete_preset, args=(pick,)):
+            pass
     with hname:
         preset_name = st.text_input("Nouveau favori", key="gal_preset_name",
                                     placeholder="Nom du nouveau favori…")
@@ -1680,17 +1701,10 @@ def view_gallery() -> None:
         f0, f0b = st.columns([6, 1])
         f0.caption("Texte « contient » ; numériques : >, >=, <, <=, = "
                    "(ex. « >15 »).")
-        if f0b.button("↺ Tout effacer", use_container_width=True):
-            st.session_state["gal_zones"] = []
-            st.session_state["gal_trend"] = -50.0
-            st.session_state["gal_growth"] = []
-            st.session_state["gal_score"] = 0
-            st.session_state["gal_coherent"] = False
-            st.session_state["gal_preset_pick"] = "—"
-            for field in COLUMN_FILTERS:
-                st.session_state[f"galcol_{field}"] = (
-                    "(tous)" if field in CATEGORICAL_TABLE_COLS else "")
-            st.rerun()
+        f0b.button("↺ Tout effacer", use_container_width=True,
+                   on_click=clear_all_filters,
+                   help="Remet tous les filtres (y compris les colonnes) "
+                        "à zéro.")
         f1, f2, f3, f4 = st.columns(4)
         selected_zones = f1.multiselect("Zone", list(ZONE_LABELS),
                                         format_func=lambda k: ZONE_LABELS[k],
@@ -2000,6 +2014,12 @@ def fundamental_row(ticker: str, zm: dict) -> dict:
         "Fiche": fiche_url(ticker),
         "Profil": profile[1] if profile else "—",
         "Score": f"{score}/{max_score}",
+        "Opp.": (round(pts_opp, 1)
+                 if (pts_opp := opportunity_breakdown(
+                     ticker, info, e.get("zscore"), e.get("trend"),
+                     score, max_score)[0]) is not None else float("nan")),
+        "Qualité %": (round(score / max_score * 100)
+                      if max_score else float("nan")),
         "Cours (€)": round(price, 2) if price else float("nan"),
         "Jour %": (round(day_chg, 2)
                    if day_chg is not None else float("nan")),
@@ -2159,15 +2179,10 @@ GLOSSARY_TERM_ICONS = {
 
 def _calc_table(rows: list[tuple[str, str]], header: tuple[str, str]) -> str:
     """Petit tableau HTML pour les méthodes de calcul du glossaire."""
-    head = "".join(f"<th style='padding:3px 8px;border:1px solid #dfe3ec;"
-                   f"text-align:left'>{h}</th>" for h in header)
+    head = "".join(f"<th>{h}</th>" for h in header)
     body = "".join(
-        f"<tr><td style='padding:3px 8px;border:1px solid #e8ebf3;"
-        f"font-weight:600;white-space:nowrap'>{a}</td><td style='padding:"
-        f"3px 8px;border:1px solid #e8ebf3'>{b}</td></tr>" for a, b in rows)
-    return (f"<table style='border-collapse:collapse;width:100%;"
-            f"font-size:0.82rem;margin-top:5px'><tr style='background:"
-            f"#eef2fb'>{head}</tr>{body}</table>")
+        f"<tr><td class='gk'>{a}</td><td>{b}</td></tr>" for a, b in rows)
+    return f"<table class='gtable'><tr>{head}</tr>{body}</table>"
 
 
 _QUALITY_ROWS = [
@@ -2347,23 +2362,17 @@ GLOSSARY = [
 ]
 
 
-def opportunity_banner(ticker: str, info: dict, summary: dict,
-                       score: int, max_score: int) -> str:
-    """Bandeau « Opportunité 1-2 ans » : note 0-5 combinant décote
-    (z-score), score qualité, verdict piège à valeur, révisions des
-    estimations et cohérence décote. Retourne le HTML du bandeau."""
-    zscore = summary["zscore"]
+def opportunity_breakdown(ticker: str, info: dict, zscore: float | None,
+                          trend_pct: float | None, score: int,
+                          max_score: int) -> tuple[float | None, list[str]]:
+    """Note « Opportunité 1-2 ans » (0-5) et ses composantes.
+
+    Retourne (None, [décote]) si pas de décote (z > 0 ou inconnu) :
+    la note n'a de sens qu'en zone de « soldes ».
+    """
     parts = [f"Décote {zscore:+.1f}σ"]
-    if zscore > 0:
-        return (f"<div style='border-left:4px solid #888888;background:"
-                f"#fafbff;padding:6px 12px;border-radius:6px;font-size:"
-                f"0.95rem;line-height:1.5' title='La note d'opportunité "
-                f"n\\'est calculée qu\\'en décote : ici le cours est au-dessus "
-                f"de sa tendance'><b>🎯 Opportunité 1-2 ans : —</b> "
-                f"· pas de décote ({parts[0]}) : rien à acheter en "
-                f"« soldes » pour l'instant <a href='?view=glossaire' "
-                f"style='color:#2563eb;text-decoration:none;font-size:"
-                f"0.85rem'>📖 Glossaire</a></div>")
+    if zscore is None or zscore > 0:
+        return None, parts
     pts = 0.0
     if zscore <= -2:
         pts += 2
@@ -2394,8 +2403,7 @@ def opportunity_banner(ticker: str, info: dict, summary: dict,
             pts -= 1
         elif worst <= -0.02:
             pts -= 0.5
-    gap = coherence_gap(summary.get("annual_trend_pct"), info,
-                        get_statements(ticker))
+    gap = coherence_gap(trend_pct, info, get_statements(ticker))
     if gap is not None:
         gap_r = round(gap * 100)
         parts.append(f"Cohérence {gap_r:+d} pts".replace("+0", "0")
@@ -2406,7 +2414,25 @@ def opportunity_banner(ticker: str, info: dict, summary: dict,
             pts -= 1
         else:
             pts -= 0.5
-    pts = max(0.0, min(5.0, pts))
+    return max(0.0, min(5.0, pts)), parts
+
+
+def opportunity_banner(ticker: str, info: dict, summary: dict,
+                       score: int, max_score: int) -> str:
+    """Bandeau « Opportunité 1-2 ans » en tête de fiche."""
+    pts, parts = opportunity_breakdown(ticker, info, summary["zscore"],
+                                       summary.get("annual_trend_pct"),
+                                       score, max_score)
+    if pts is None:
+        return (f"<div style='border-left:4px solid #888888;background:"
+                f"#fafbff;padding:6px 12px;border-radius:6px;font-size:"
+                f"0.95rem;line-height:1.5' title='La note d'opportunité "
+                f"n\\'est calculée qu\\'en décote : ici le cours est au-dessus "
+                f"de sa tendance'><b>🎯 Opportunité 1-2 ans : —</b> "
+                f"· pas de décote ({parts[0]}) : rien à acheter en "
+                f"« soldes » pour l'instant <a href='?view=glossaire' "
+                f"style='color:#2563eb;text-decoration:none;font-size:"
+                f"0.85rem'>📖 Glossaire</a></div>")
     label = f"{pts:.1f}".replace(".", ",").replace(",0", "")
     hexcolor = "#2ecc71" if pts >= 3.5 else ("#f39c12" if pts >= 2
                                              else "#e74c3c")
@@ -2533,8 +2559,27 @@ def view_principle() -> None:
 
 
 def render_glossary() -> None:
-    """Glossaire : recherche + cartes colorées par section (Réglages et
-    page dédiée)."""
+    """Glossaire : sections repliables, recherche et cartes (Réglages et
+    page dédiée). Style inspiré de l'aide GED : bleus #1d6fa5 / #10456a,
+    cartes blanches bordées, tableaux à en-tête dégradé."""
+    st.markdown(
+        "<style>"
+        ".gcard{border:1px solid #c5d4e3;border-left:4px solid #1d6fa5;"
+        "border-radius:8px;padding:8px 14px;margin-bottom:0.45rem;"
+        "background:#fff;box-shadow:0 1px 3px rgba(16,69,106,.10)}"
+        ".gcard .gterm{font-weight:700;color:#10456a;font-size:0.95rem}"
+        ".gcard .gdef{font-size:0.85rem;line-height:1.55;color:#1e293b;"
+        "margin-top:2px}"
+        ".gtable{border-collapse:collapse;width:100%;font-size:0.82rem;"
+        "margin-top:6px;background:#fff}"
+        ".gtable th{background:linear-gradient(180deg,#dcebf8,#c9dff1);"
+        "color:#10456a;border:1px solid #b6c6d8;border-bottom:2px solid "
+        "#1d6fa5;padding:5px 8px;text-align:left}"
+        ".gtable td{border:1px solid #c9dff1;padding:5px 8px;"
+        "vertical-align:top}"
+        ".gtable tr:nth-child(even) td{background:#f7fafd}"
+        ".gtable td.gk{font-weight:600;white-space:nowrap}"
+        "</style>", unsafe_allow_html=True)
     search = st.text_input("🔍 Rechercher un terme", "").strip().lower()
     if search:
         st.caption(f"Filtrage sur « {search} » — videz le champ pour tout "
@@ -2546,22 +2591,16 @@ def render_glossary() -> None:
         if not visible:
             continue
         icon, color = GLOSSARY_SECTION_STYLES.get(section, ("📖", "#1a1a2e"))
-        st.markdown(
-            f"<div style='font-weight:800;font-size:1.05rem;color:#fff;"
-            f"background:{color};padding:5px 14px;border-radius:8px;"
-            f"margin:0.7rem 0 0.3rem'>{icon} {section}</div>",
-            unsafe_allow_html=True)
-        for term, definition in visible:
-            term_icon = GLOSSARY_TERM_ICONS.get(term, "•")
-            st.markdown(
-                f"<div style='border:1px solid #e3e6ee;border-left:4px "
-                f"solid {color};border-radius:8px;padding:7px 12px;"
-                f"margin-bottom:0.35rem;background:#fbfcff'>"
-                f"<div style='font-weight:700;color:{color};font-size:"
-                f"0.95rem'>{term_icon} {term}</div>"
-                f"<div style='font-size:0.85rem;line-height:1.55;"
-                f"margin-top:2px'>{definition}</div></div>",
-                unsafe_allow_html=True)
+        label = (f"{icon} {section} · {len(visible)} terme"
+                 f"{'s' if len(visible) > 1 else ''}")
+        with st.expander(label, expanded=bool(search)):
+            for term, definition in visible:
+                term_icon = GLOSSARY_TERM_ICONS.get(term, "•")
+                st.markdown(
+                    f"<div class='gcard' style='border-left-color:{color}'>"
+                    f"<div class='gterm'>{term_icon} {term}</div>"
+                    f"<div class='gdef'>{definition}</div></div>",
+                    unsafe_allow_html=True)
 
 
 def view_glossary_page() -> None:
