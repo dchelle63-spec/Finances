@@ -2345,9 +2345,9 @@ def opportunity_banner(ticker: str, info: dict, summary: dict,
         gap_r = round(gap * 100)
         parts.append(f"Cohérence {gap_r:+d} pts".replace("+0", "0")
                      if gap_r else "Cohérence 0 pts")
-        if gap >= -2:
+        if gap_r >= -2:
             pts += 0.5
-        elif gap < -10:
+        elif gap_r < -10:
             pts -= 1
         else:
             pts -= 0.5
