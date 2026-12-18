@@ -422,14 +422,12 @@ def _fmt_cell(spec: str):
     return fmt
 
 
-COLUMN_FILTERS = ["Valeur", "Profil", "Score", "Qualité %",
-                  "Cours (€)", "Jour %",
-                  "P/E",
+COLUMN_FILTERS = ["Valeur", "Qualité %", "P/E",
                   "Rendement %", "Rend vs moy5 (pts)", "Payout %", "Dette/FP",
                   "Marge op. %", "ROE %", "Croissance CA %",
-                  "Croissance bénéf. %", "Bêta", "Z-score",
-                  "Tendance %/an", "Potentiel %",
-                  "Critères manqués"]
+                  "Croissance bénéf. %", "Bêta", 
+                  "Tendance %/an", "Potentiel %"
+                  ]
 CATEGORICAL_TABLE_COLS: set[str] = set()
 MAX_TABLE_ROWS = 200
 
@@ -1764,7 +1762,7 @@ def view_gallery() -> None:
                                          format_func=lambda k: GROWTH_LABELS[k],
                                          key="gal_growth")
         min_score = f4.selectbox(
-            "★ Note min.", list(range(0, 10)),
+            "⭐ Qualité. min.", list(range(0, 10)),
             format_func=lambda v: "—" if v == 0 else f"≥ {v} ★", key="gal_score")
         f5, f6, f7 = st.columns(3)
         opp_level = f5.selectbox(
@@ -1773,11 +1771,11 @@ def view_gallery() -> None:
                  "décote + qualité + piège + révisions + bénéfices vs cours. "
                  "Les valeurs sans décote ou sans canal sont écartées.")
         selected_consensus = f6.multiselect(
-            "🤝 Consensus", CONSENSUS_OPTIONS, key="gal_consensus",
+            "🫱🏻‍🫲🏼 Consensus", CONSENSUS_OPTIONS, key="gal_consensus",
             help="Recommandation moyenne des analystes (Yahoo). « Sans avis » "
                  "= pas de recommandation publiée.")
         coherent_level = f7.selectbox(
-            "Bénéfices vs cours", COHERENCE_OPTIONS, key="gal_coherent",
+            "⚖️ Bénéfices vs cours", COHERENCE_OPTIONS, key="gal_coherent",
             help="Garde les valeurs dont la hausse de cours s'explique par "
                  "les fondamentaux. Décomposition de Bogle : sur longue "
                  "période, le rendement = croissance des bénéfices + "
@@ -2604,7 +2602,7 @@ def view_principle() -> None:
                    "maintenu. Historiquement, ces excès de panique se "
                    "corrigent en 1 à 2 ans.")
     with right, st.container(border=True):
-        st.markdown("**(triste) Le piège**")
+        st.markdown("**😢 Le piège**")
         st.caption("Le prix baisse parce que l'entreprise se **détériore "
                    "vraiment** : marges qui fondent, clients qui partent, "
                    "dividende menacé. La décote n'est pas une erreur du "
