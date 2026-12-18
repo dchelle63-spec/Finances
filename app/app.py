@@ -426,11 +426,10 @@ def _fmt_cell(spec: str):
     return fmt
 
 
-COLUMN_FILTERS = ["Valeur", "Qualité %", "P/E",
+COLUMN_FILTERS = ["P/E",
                   "Rendement %", "Rend vs moy5 (pts)", "Payout %", "Dette/FP",
                   "Marge op. %", "ROE %", "Croissance CA %",
-                  "Croissance bénéf. %", "Bêta", 
-                  "Tendance %/an", "Potentiel %"
+                  "Croissance bénéf. %", "Bêta", "Potentiel %"
                   ]
 CATEGORICAL_TABLE_COLS: set[str] = set()
 MAX_TABLE_ROWS = 200
@@ -567,6 +566,7 @@ GROWTH_LABELS = {
 def clear_all_filters() -> None:
     """Callback « ↺ Tout effacer » et selectbox « — » : remet tous les
     filtres à zéro (appelé avant l'instanciation des widgets)."""
+    st.session_state["gal_zones"] = []
     st.session_state["gal_growth"] = []
     st.session_state["gal_score"] = 0
     st.session_state["gal_coherent"] = "—"
@@ -616,7 +616,7 @@ def add_members(list_name: str, by_label: dict[str, str]) -> None:
     st.session_state[f"gest_add_{list_name}"] = []
 
 
-def filters_description(selected_growth: list,
+def filters_description(selected_zones: list, selected_growth: list,
                         min_score: int, coherent_level: str, opp_level: str,
                         selected_consensus: list, decote_level: str,
                         selected_trap: list, rev_level: str,
@@ -624,6 +624,9 @@ def filters_description(selected_growth: list,
                         cfilters: dict[str, str]) -> str:
     """Résumé lisible des filtres galerie actifs (« » si aucun)."""
     parts = []
+    if selected_zones:
+        parts.append("Zone : " + ", ".join(
+            ZONE_LABELS[z] for z in selected_zones))
     if trend_level != "—":
         parts.append(f"Tendance ≥ {trend_level} %/an")
     if selected_growth:
@@ -1163,7 +1166,7 @@ TRAP_COLORS = {"🟢": "#2ecc71", "⚪": "#888888", "🟠": "#f39c12",
 DECOTE_OPTIONS = ["—", "≤ 0 σ", "≤ −1σ", "≤ −2σ"]
 DECOTE_THRESHOLDS = {"≤ 0 σ": 0.0, "≤ −1σ": -1.0, "≤ −2σ": -2.0}
 REVISIONS_OPTIONS = ["—", "≥ +2 %", "≥ 0 %", "> −5 %"]
-TREND_OPTIONS = ["—"] + [str(i) for i in range(1, 31)]
+TREND_OPTIONS = ["—"] + [str(i) for i in range(2, 31, 2)]
 
 
 def coherence_note(trend_pct: float | None, info: dict, statements: dict) -> str | None:
@@ -1687,7 +1690,9 @@ def view_gallery() -> None:
     presets = load_settings().get("filter_presets", {}).get("galerie", {})
 
     def apply_opportunities() -> None:
-        st.session_state["gal_decote"] = "≤ 0 σ"
+        st.session_state["gal_zones"] = ["extreme_low", "strong_discount",
+                                         "discount"]
+        st.session_state["gal_decote"] = "—"
         st.session_state["gal_trend"] = "—"
         st.session_state["gal_growth"] = []
         st.session_state["gal_score"] = 5
@@ -1706,7 +1711,7 @@ def view_gallery() -> None:
         st.markdown("&nbsp;", unsafe_allow_html=True)
         st.button("🎯 Opportunités", use_container_width=True,
                   on_click=apply_opportunities,
-                  help="Décote (≤ 0 σ) + qualité ≥ 5 ★ + "
+                  help="Toutes les zones de décote + qualité ≥ 5 ★ + "
                        "bénéfices vs cours (≥ −5 pts) : la short-list à étudier.")
     with hfav:
         pick = st.selectbox("⭐ Favori (application immédiate)",
@@ -1735,6 +1740,7 @@ def view_gallery() -> None:
                      help="Sauver les filtres actuels (y compris les colonnes) "
                           "comme favori") and preset_name.strip():
             preset = {
+                "gal_zones": st.session_state.get("gal_zones", []),
                 "gal_trend": st.session_state.get("gal_trend", "—"),
                 "gal_growth": st.session_state.get("gal_growth", []),
                 "gal_score": st.session_state.get("gal_score", 0),
@@ -1809,30 +1815,33 @@ def view_gallery() -> None:
             help="Révisions des estimations de bénéfice sur 90 jours "
                  "(pire révision retenue). Barème opportunité : ≥ +2 % "
                  "+0,5 · −2 à +2 % 0 · −2 à −5 % −0,5 · ≤ −5 % −1.")
-        d1, d2, d3 = st.columns(3)
-        selected_consensus = d1.multiselect(
+        d1, d2, d3, d4 = st.columns(4)
+        selected_zones = d1.multiselect("Zone", list(ZONE_LABELS),
+                                        format_func=lambda k: ZONE_LABELS[k],
+                                        key="gal_zones")
+        selected_consensus = d2.multiselect(
             "🫱🏻‍🫲🏼 Consensus", CONSENSUS_OPTIONS, key="gal_consensus",
             help="Recommandation moyenne des analystes (Yahoo). « Sans avis » "
                  "= pas de recommandation publiée.")
-        selected_growth = d2.multiselect(
+        selected_growth = d3.multiselect(
             "Profil de croissance", list(GROWTH_LABELS),
             format_func=lambda k: GROWTH_LABELS[k], key="gal_growth")
-        trend_level = d3.selectbox(
+        trend_level = d4.selectbox(
             "📉 Tendance min. (%/an)", TREND_OPTIONS, key="gal_trend",
             help="Croissance annuelle du cours sur le canal (régression "
                  "logarithmique, toutes périodes).")
         coherent_only = coherent_level != "—"
         st.caption("Colonnes du tableau :")
-        grid = st.columns(6)
-        for i, field in enumerate(COLUMN_FILTERS):
-            with grid[i % 6]:
+        grid = st.columns(len(COLUMN_FILTERS))
+        for col, field in zip(grid, COLUMN_FILTERS):
+            with col:
                 if field in CATEGORICAL_TABLE_COLS:
                     st.selectbox(field, ["(tous)"] + list(ZONE_LABELS.values()),
                                  key=f"galcol_{field}")
                 else:
                     st.text_input(field, key=f"galcol_{field}")
     cfilters = column_filters_state()
-    n_active = (len(selected_growth)
+    n_active = (len(selected_zones) + len(selected_growth)
                 + (1 if min_score else 0) + (1 if coherent_only else 0)
                 + (1 if opp_level != "—" else 0)
                 + (1 if decote_level != "—" else 0)
@@ -1844,6 +1853,8 @@ def view_gallery() -> None:
         def visible(t: str) -> bool:
             e = zm.get(t)
             if not e:
+                return False
+            if selected_zones and e["zone"] not in selected_zones:
                 return False
             if decote_level != "—":
                 z = e.get("zscore")
@@ -2023,7 +2034,7 @@ def view_gallery() -> None:
     chart_height = min(560, max(140, int(1500 / cols_per_row * 0.55)))
 
     filters_desc = filters_description(
-        selected_growth, min_score, coherent_level, opp_level,
+        selected_zones, selected_growth, min_score, coherent_level, opp_level,
         selected_consensus, decote_level, selected_trap, rev_level,
         trend_level, cfilters)
     if filters_desc:

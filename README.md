@@ -178,7 +178,8 @@ Autres fonctionnalités :
   (1️⃣ qualité min., 2️⃣ décote z-score ≤ 0 σ / ≤ −1σ / ≤ −2σ,
   3️⃣ « bénéfices vs cours », 4️⃣ piège à valeur 🟢⚪🟠🔴,
   5️⃣ révisions EPS 90 j) ; 3) consensus, profil de croissance,
-  tendance min. en liste 1-30 % ; 4) filtres par colonne du tableau
+  tendance min. par pas de 2 (2-30 %) et zone ; 4) filtres par
+  colonne du tableau, sur une seule ligne
   (texte « contient »
   ; numériques `>`, `>=`, `<`, `<=`, `=`). Le verdict « piège à valeur »
   est affiché en couleur dans le tableau (colonne Piège) et sur les
