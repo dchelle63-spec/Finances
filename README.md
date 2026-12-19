@@ -187,8 +187,8 @@ Autres fonctionnalités :
   est affiché en couleur dans le tableau (colonne Piège) et sur les
   vignettes (emoji après le badge 🎯). Favoris de filtres — le
   choix dans le selectbox « ⭐ Favori » applique le favori immédiatement,
-  un champ + bouton permet de sauver les filtres courants (y compris
-  tous les filtres de colonnes), un bouton « ↺ Tout effacer »
+  le popover « ⚙️ » regroupe la sauvegarde (nom + 💾), le renommage (✏️)
+  et la suppression (🗑️) du favori sélectionné, un bouton « ↺ Tout effacer »
   réinitialise. L'en-tête tient sur une ligne : liste affichée, ⭐ Favori
   (application immédiate, 🗑️ suppression, champ + 💾 sauvegarde y
   compris les colonnes) ; l'expander « 🔎 Filtres » s'ouvre dessous,

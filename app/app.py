@@ -1820,8 +1820,7 @@ def view_gallery() -> None:
             st.session_state[f"galcol_{field}"] = (
                 "(tous)" if field in CATEGORICAL_TABLE_COLS else "")
 
-    hlist, hfav, hdel, hren, hname, hsave, hopp = st.columns(
-        [1.9, 2.0, 0.5, 0.5, 2.2, 0.5, 1.2])
+    hlist, hfav, hgear, hopp = st.columns([2.1, 2.2, 0.4, 1.3])
     with hlist:
         chosen = st.selectbox("Liste affichée", options, index=default_idx,
                               format_func=mark_favorite)
@@ -1835,25 +1834,51 @@ def view_gallery() -> None:
         pick = st.selectbox("⭐ Favori (application immédiate)",
                             ["—"] + list(presets), key="gal_preset_pick",
                             on_change=apply_filter_preset, args=(presets,))
-    with hdel:
+    with hgear:
         st.markdown("&nbsp;", unsafe_allow_html=True)
+
+        def current_preset() -> dict:
+            preset = {"gal_zones": st.session_state.get("gal_zones", []),
+                      "gal_trend": st.session_state.get("gal_trend", "—"),
+                      "gal_growth": st.session_state.get("gal_growth", []),
+                      "gal_score": st.session_state.get("gal_score", 0),
+                      "gal_coherent": st.session_state.get("gal_coherent", "—"),
+                      "gal_opp": st.session_state.get("gal_opp", "—"),
+                      "gal_consensus": st.session_state.get("gal_consensus", []),
+                      "gal_piege": st.session_state.get("gal_piege", []),
+                      "gal_revisions": st.session_state.get("gal_revisions", "—")}
+            for field in COLUMN_FILTERS:
+                key = f"galcol_{field}"
+                default = "(tous)" if field in CATEGORICAL_TABLE_COLS else ""
+                preset[key] = st.session_state.get(key, default)
+            return preset
+
+        def save_preset() -> None:
+            name = (st.session_state.get("gal_preset_name") or "").strip()
+            if not name:
+                return
+            settings = load_settings()
+            galerie = settings.setdefault("filter_presets", {}).setdefault("galerie", {})
+            existed = name in galerie
+            galerie[name] = current_preset()
+            save_settings(settings)
+            st.session_state["gal_preset_pick"] = name
+            st.session_state["gal_preset_name"] = ""
+            st.toast(f"Favori « {name} » {'mis à jour' if existed else 'sauvegardé'}.")
 
         def delete_preset(name: str) -> None:
             settings = load_settings()
             del settings["filter_presets"]["galerie"][name]
             save_settings(settings)
             st.session_state["gal_preset_pick"] = "—"
-
-        if pick != "—" and st.button(
-                "🗑️", use_container_width=True,
-                help=f"Effacer le favori « {pick} »",
-                on_click=delete_preset, args=(pick,)):
-            pass
+            st.toast(f"Favori « {name} » supprimé.")
 
         def rename_preset(old: str, new: str) -> None:
+            if not new:
+                return
             settings = load_settings()
             galerie = settings["filter_presets"]["galerie"]
-            if not new or new == old:
+            if new == old:
                 return
             if new in galerie:
                 st.toast(f"« {new} » existe déjà : renommage annulé.")
@@ -1864,44 +1889,29 @@ def view_gallery() -> None:
             st.session_state["gal_preset_name"] = ""
             st.toast(f"Favori « {old} » renommé en « {new} ».")
 
-        if pick != "—" and st.button(
-                "✏️", use_container_width=True,
-                help=f"Renommer le favori « {pick} » avec le nom saisi "
-                     "dans le champ à droite",
-                on_click=rename_preset,
-                args=(pick, st.session_state.get("gal_preset_name", ""))):
-            pass
-    with hname:
-        preset_name = st.text_input("Nouveau favori", key="gal_preset_name",
-                                    placeholder=("Nouveau nom pour "
-                                                 f"« {pick} »…"
-                                                 if pick != "—" else
-                                                 "Nom du nouveau favori…"))
-    with hsave:
-        st.markdown("&nbsp;", unsafe_allow_html=True)
-        if st.button("💾", use_container_width=True,
-                     help="Sauver les filtres actuels (y compris les colonnes) "
-                          "comme favori") and preset_name.strip():
-            preset = {
-                "gal_zones": st.session_state.get("gal_zones", []),
-                "gal_trend": st.session_state.get("gal_trend", "—"),
-                "gal_growth": st.session_state.get("gal_growth", []),
-                "gal_score": st.session_state.get("gal_score", 0),
-                "gal_coherent": st.session_state.get("gal_coherent", "—"),
-                "gal_opp": st.session_state.get("gal_opp", "—"),
-                "gal_consensus": st.session_state.get("gal_consensus", []),
-                "gal_piege": st.session_state.get("gal_piege", []),
-                "gal_revisions": st.session_state.get("gal_revisions", "—"),
-            }
-            for field in COLUMN_FILTERS:
-                key = f"galcol_{field}"
-                default = "(tous)" if field in CATEGORICAL_TABLE_COLS else ""
-                preset[key] = st.session_state.get(key, default)
-            settings = load_settings()
-            settings.setdefault("filter_presets", {}).setdefault(
-                "galerie", {})[preset_name.strip()] = preset
-            save_settings(settings)
-            st.rerun()
+        with st.popover("⚙️", help="Gérer les favoris de filtres"):
+            st.caption("💾 sauve les filtres actuels sous le nom saisi · "
+                       "✏️ et 🗑️ agissent sur le favori sélectionné dans "
+                       "« ⭐ Favori ».")
+            st.text_input("Nom du favori", label_visibility="collapsed",
+                          key="gal_preset_name",
+                          placeholder=("Nouveau nom pour « %s »…" % pick)
+                          if pick != "—" else "Nom du nouveau favori…")
+            st.button("💾 Sauver les filtres actuels", use_container_width=True,
+                      on_click=save_preset,
+                      help="Zones + filtres principaux + filtres de colonnes.")
+            if pick != "—":
+                cr, cd = st.columns(2)
+                if cr.button("✏️ Renommer", use_container_width=True,
+                             help=f"Renommer « {pick} » avec le nom saisi "
+                                  "ci-dessus",
+                             on_click=rename_preset,
+                             args=(pick, st.session_state.get("gal_preset_name", ""))):
+                    pass
+                if cd.button("🗑️ Supprimer", use_container_width=True,
+                             help=f"Effacer « {pick} »",
+                             on_click=delete_preset, args=(pick,)):
+                    pass
     if chosen == "Toutes les valeurs":
         tickers = sorted(all_ticker_names())
         if (load_settings().get("include_candidates")
