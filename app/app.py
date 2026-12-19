@@ -4,6 +4,7 @@ Lancement depuis la racine du projet :
     streamlit run app/app.py
 """
 
+import inspect
 import json
 import re
 import sys
@@ -1947,6 +1948,7 @@ def view_gallery() -> None:
         o1, _o2, _o3 = st.columns(3)
         opp_level = o1.selectbox(
             "🎯 Opportunité min.", OPPORTUNITY_OPTIONS, key="gal_opp",
+            **_wpx(240),
             help="Note « Opportunité 1-2 ans » (0-5) du bandeau de fiche : "
                  "synthèse des 5 critères ci-dessous. Les valeurs sans "
                  "décote ou sans canal sont écartées.")
@@ -1954,17 +1956,20 @@ def view_gallery() -> None:
         min_score = c1.selectbox(
             "1️⃣ ⭐ Qualité min.", list(range(0, 10)),
             format_func=lambda v: "—" if v == 0 else f"≥ {v} ★", key="gal_score",
+            **_wpx(240),
             help="Score qualité (critères respectés ÷ évaluables). Barème "
                  "opportunité : ≥ 80 % du max +1 · ≥ 60 % +0,5.")
         selected_zones = c2.multiselect(
             "2️⃣ Décote/Surcote (z-score)", list(ZONE_LABELS),
             format_func=lambda k: ZONE_LABELS[k], key="gal_zones",
+            **_wpx(240),
             help="Position du cours dans le canal de régression, en "
                  "écarts-types : décote extrême (≤ −2σ), décote forte "
                  "(≤ −1σ), décote (< 0 σ), surcotes (> 0 σ). Barème "
                  "opportunité : ≤ −2σ +2 · ≤ −1σ +1 · ≤ 0 +0,5.")
         coherent_level = c3.selectbox(
             "3️⃣ ⚖️ Bénéfices vs cours", COHERENCE_OPTIONS, key="gal_coherent",
+            **_wpx(240),
             help="Garde les valeurs dont la hausse de cours s'explique par "
                  "les fondamentaux. Décomposition de Bogle : sur longue "
                  "période, le rendement = croissance des bénéfices + "
@@ -1975,23 +1980,28 @@ def view_gallery() -> None:
                  "premier calcul.")
         selected_trap = c4.multiselect(
             "4️⃣ 🪤 Piège à valeur", TRAP_OPTIONS, key="gal_piege",
+            **_wpx(240),
             help="Signaux d'érosion du modèle économique (marges, ROE, "
                  "dette…). Barème opportunité : 🟢 +1 · 🟠 / ⚪ 0 · 🔴 −1.")
         rev_level = c5.selectbox(
             "5️⃣ 📈 Révisions EPS 90 j", REVISIONS_OPTIONS, key="gal_revisions",
+            **_wpx(240),
             help="Révisions des estimations de bénéfice sur 90 jours "
                  "(pire révision retenue). Barème opportunité : ≥ +2 % "
                  "+0,5 · −2 à +2 % 0 · −2 à −5 % −0,5 · ≤ −5 % −1.")
         d1, d2, d3 = st.columns(3)
         selected_consensus = d1.multiselect(
             "🫱🏻‍🫲🏼 Consensus", CONSENSUS_OPTIONS, key="gal_consensus",
+            **_wpx(240),
             help="Recommandation moyenne des analystes (Yahoo). « Sans avis » "
                  "= pas de recommandation publiée.")
         selected_growth = d2.multiselect(
             "Profil de croissance", list(GROWTH_LABELS),
-            format_func=lambda k: GROWTH_LABELS[k], key="gal_growth")
+            format_func=lambda k: GROWTH_LABELS[k], key="gal_growth",
+            **_wpx(240))
         trend_level = d3.selectbox(
             "📉 Tendance min. (%/an)", TREND_OPTIONS, key="gal_trend",
+            **_wpx(240),
             help="Croissance annuelle du cours sur le canal (régression "
                  "logarithmique, toutes périodes).")
         coherent_only = coherent_level != "—"
@@ -2001,9 +2011,9 @@ def view_gallery() -> None:
             with col:
                 if field in CATEGORICAL_TABLE_COLS:
                     st.selectbox(field, ["(tous)"] + list(ZONE_LABELS.values()),
-                                 key=f"galcol_{field}")
+                                 key=f"galcol_{field}", **_wpx(110))
                 else:
-                    st.text_input(field, key=f"galcol_{field}")
+                    st.text_input(field, key=f"galcol_{field}", **_wpx(110))
     cfilters = column_filters_state()
     n_active = (len(selected_zones) + len(selected_growth)
                 + (1 if min_score else 0) + (1 if coherent_only else 0)
@@ -3167,6 +3177,12 @@ def view_settings() -> None:
         st.rerun()
 
 
+def _wpx(px: int) -> dict:
+    """width= natif en pixels si la version de Streamlit le supporte."""
+    params = inspect.signature(st.selectbox).parameters
+    return {"width": px} if "width" in params else {}
+
+
 def inject_css() -> None:
     """Compactage global : barre supérieure masquée, largeur plafonnée,
     espacements verticaux réduits."""
@@ -3200,7 +3216,7 @@ def inject_css() -> None:
 def main() -> None:
     inject_css()
     st.sidebar.title("Screener PEA / PEA-PME")
-    st.sidebar.caption(f"{len(all_ticker_names())} valeurs suivies")
+    st.sidebar.caption(f"{len(all_ticker_names())} valeurs suivies · v.compact")
     if st.sidebar.button("🔄 Actualiser les données", use_container_width=True):
         st.cache_data.clear()
         diskcache.clear()
