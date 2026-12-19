@@ -8,7 +8,8 @@ import yfinance as yf
 INFO_KEYS = [
     "shortName", "longName", "sector", "industry", "country", "website",
     "fullTimeEmployees", "currency",
-    "marketCap", "beta", "trailingPE", "forwardPE", "trailingEps",
+    "marketCap", "beta", "trailingPE", "forwardPE", "forwardEps", "trailingEps",
+    "pegRatio", "trailingPegRatio",
     "dividendYield", "payoutRatio", "dividendRate",
     "fiveYearAvgDividendYield", "trailingAnnualDividendRate",
     "sharesOutstanding",
@@ -45,6 +46,21 @@ def fetch_info(ticker: str) -> dict:
     time.sleep(0.3)
     info = yf.Ticker(ticker).info or {}
     return {k: info.get(k) for k in INFO_KEYS}
+
+
+def fetch_shares(ticker: str, years: int = 3) -> dict:
+    """Nombre d'actions en circulation : {'from', 'to', 'years'} sur la fenêtre."""
+    time.sleep(0.3)
+    start = (pd.Timestamp.today() - pd.DateOffset(years=years)).strftime("%Y-%m-%d")
+    s = yf.Ticker(ticker).get_shares_full(start=start)
+    if s is None or len(s) < 2:
+        return {}
+    s = s.groupby(s.index).last().sort_index()
+    s.index = pd.to_datetime(s.index)
+    span = (s.index[-1] - s.index[0]).days / 365.25
+    if span < 1.5:
+        return {}
+    return {"from": float(s.iloc[0]), "to": float(s.iloc[-1]), "years": round(span, 1)}
 
 
 def fetch_news(ticker: str, limit: int = 8) -> list[dict]:

@@ -25,6 +25,15 @@ def fetch_events(ticker: str, dividend_years: int = 5) -> dict:
             dates = {_as_date(d) for d in ed.index}
             dates.discard(None)
             events["earnings"] = sorted(dates)
+            surprises = []
+            for idx, row in ed.iterrows():
+                d = _as_date(idx)
+                est, rep = row.get("EPS Estimate"), row.get("Reported EPS")
+                if d is None or pd.isna(est) or pd.isna(rep) or est == 0:
+                    continue
+                surprises.append((d.isoformat(), float(est), float(rep),
+                                  (float(rep) - float(est)) / abs(float(est))))
+            events["eps_surprises"] = sorted(surprises)
     except Exception:  # noqa: BLE001
         pass
 

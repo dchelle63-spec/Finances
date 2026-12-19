@@ -7,6 +7,7 @@ Lancement depuis la racine du projet :
 import json
 import re
 import sys
+from datetime import date
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote
@@ -34,7 +35,7 @@ from importer.store import DataStore  # noqa: E402
 # Durées de validité du cache disque (heures) : les fondamentaux et
 # états financiers bougent lentement, les news plus vite.
 DISK_TTL_HOURS = {"info": 6, "events": 12, "statements": 168, "news": 6,
-                  "pe": 168, "revisions": 72}
+                  "pe": 168, "revisions": 72, "shares": 168}
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 LISTS_FILE = DATA_DIR / "lists.json"
@@ -193,6 +194,52 @@ def get_statements(ticker: str) -> dict:
     if any(df is not None and not df.empty for df in data.values()):
         diskcache.save(f"statements2_{ticker}", data)
     return data
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_shares_trend(ticker: str) -> dict:
+    """Nombre d'actions sur ~3 ans : rachats (baisse) ou dilution (hausse)."""
+    disk = diskcache.load(f"shares_{ticker}", DISK_TTL_HOURS["shares"])
+    if disk is not None:
+        return disk
+    try:
+        data = fundamentals.fetch_shares(ticker)
+    except Exception:  # noqa: BLE001
+        return {}
+    if data:
+        diskcache.save(f"shares_{ticker}", data)
+    return data
+
+
+def peg_value(info: dict) -> float | None:
+    """PEG (P/E ÷ croissance) : Yahoo fournit plusieurs clés selon les versions."""
+    for key in ("trailingPegRatio", "pegRatio"):
+        v = info.get(key)
+        if v is not None and 0 < float(v) < 100:
+            return float(v)
+    return None
+
+
+def earnings_recap(ticker: str) -> dict:
+    """{'beaten', 'missed', 'days'} : surprises de résultats et échéance proche."""
+    ev = get_events(ticker)
+    today = date.today().isoformat()
+    past = [s for s in ev.get("eps_surprises", []) if s[0] < today]
+    days = None
+    nxt = ev.get("next_earnings")
+    if nxt:
+        days = (nxt - date.today()).days if nxt >= date.today() else None
+    return {"beaten": sum(1 for s in past if s[3] > 0),
+            "missed": sum(1 for s in past if s[3] <= 0),
+            "days": days}
+
+
+def shares_annual_pct(ticker: str) -> float | None:
+    """Variation annualisée du nombre d'actions (< 0 : rachats)."""
+    data = get_shares_trend(ticker)
+    if not data or data["years"] < 1.5 or data["from"] <= 0:
+        return None
+    return (data["to"] / data["from"]) ** (1 / data["years"]) - 1
 
 
 def get_score(ticker: str, info: dict, zscore: float | None) -> tuple:
@@ -426,7 +473,7 @@ def _fmt_cell(spec: str):
     return fmt
 
 
-COLUMN_FILTERS = ["P/E",
+COLUMN_FILTERS = ["P/E", "PEG",
                   "Rendement %", "Rend vs moy5 (pts)", "Payout %", "Dette/FP",
                   "Marge op. %", "ROE %", "Croissance CA %",
                   "Croissance bénéf. %", "Bêta", "Potentiel %"
@@ -1232,6 +1279,65 @@ def colored_metric(col, label: str, value: str, color: str) -> None:
         f"</div>", unsafe_allow_html=True)
 
 
+def chip_html(label: str, value: str, color: str, title: str = "") -> str:
+    tip = f' title="{title}"' if title else ""
+    return (f"<span{tip} style='display:inline-block;border:1px solid #d8d8e0;"
+            f"border-radius:6px;padding:3px 10px;background:#fafbff;margin:0 6px 4px 0'>"
+            f"<span style='font-size:0.78rem;color:#5a5a6a'>{label} </span>"
+            f"<b style='font-size:0.95rem;color:{color}'>{value}</b></span>")
+
+
+def data_chips(ticker: str, info: dict) -> str:
+    """Chips pédagogiques en tête de fiche : PEG, P/E forward, échéance de
+    résultats, surprises, rachats/dilution (absente = pas de chip)."""
+    chips = []
+    peg = peg_value(info)
+    if peg is not None:
+        color = "#2ecc71" if peg < 1 else ("#f39c12" if peg > 2 else "#1a1a2e")
+        chips.append(chip_html(
+            "PEG", f"{peg:.1f}".replace(".", ","), color,
+            "PEG = P/E ÷ croissance des bénéfices : combien paie-t-on chaque "
+            "point de croissance ? < 1 : croissance pas chère · 1-2 : "
+            "raisonnable · > 2 : chère. Calcul Yahoo, à recouper."))
+    trail, fwd = info.get("trailingPE"), info.get("forwardPE")
+    if fwd and trail:
+        color = ("#2ecc71" if fwd < trail * 0.95
+                 else "#e74c3c" if fwd > trail * 1.05 else "#1a1a2e")
+        chips.append(chip_html(
+            "P/E forward", f"{fwd:.0f}x vs {trail:.0f}x", color,
+            "P/E sur les bénéfices attendus (forward) vs bénéfices du dernier "
+            "exercice (trailing). Plus bas = le marché attend des bénéfices en "
+            "hausse : la décote peut se résorber d'elle-même."))
+    rec = earnings_recap(ticker)
+    if rec["days"] is not None:
+        chips.append(chip_html(
+            "📅 Résultats", f"dans {rec['days']} j",
+            "#f39c12" if rec["days"] <= 30 else "#888888",
+            "Prochaine annonce des résultats : les cours réagissent souvent "
+            "fortement. Acheter une décote juste avant = accepter ce risque."))
+    if rec["beaten"] + rec["missed"]:
+        total = rec["beaten"] + rec["missed"]
+        rate = rec["beaten"] / total
+        color = ("#2ecc71" if rate >= 0.75
+                 else "#e74c3c" if rate < 0.4 else "#1a1a2e")
+        chips.append(chip_html(
+            "Résultats battus", f"{rec['beaten']}/{total}", color,
+            "Derniers trimestres publiés : fois où le bénéfice a dépassé "
+            "l'estimation des analystes. Battre souvent = exécution fiable ; "
+            "manquer souvent = méfiance justifiée."))
+    pct = shares_annual_pct(ticker)
+    if pct is not None:
+        label = "rachats" if pct < -0.001 else ("dilution" if pct > 0.001 else "stable")
+        color = ("#2ecc71" if pct <= -0.01
+                 else "#e74c3c" if pct >= 0.02 else "#1a1a2e")
+        chips.append(chip_html(
+            "Actions", f"{pct * 100:+.1f} %/an ({label})", color,
+            "Variation annuelle du nombre d'actions sur ~3 ans. En baisse : "
+            "l'entreprise rachète ses titres (chaque action détient plus "
+            "d'entreprise, l'EPS monte plus vite). En hausse : dilution."))
+    return "".join(chips)
+
+
 def metric_row(info: dict, summary: dict, df: pd.DataFrame,
                score: tuple | None = None) -> str | None:
     zone = current_zone(summary["zscore"])
@@ -1503,6 +1609,9 @@ def view_analysis(focus_ticker: str | None = None) -> None:
     summary_line = " · ".join(part for part in (yield_note, consensus) if part)
     if summary_line:
         st.markdown(summary_line, unsafe_allow_html=True)
+    chips = data_chips(ticker, info)
+    if chips:
+        st.markdown(chips, unsafe_allow_html=True)
     st.markdown(opportunity_banner(ticker, info, summary, score, max_score),
                 unsafe_allow_html=True)
     st.plotly_chart(channel_figure(df, ticker, summary, height=560),
@@ -1622,6 +1731,17 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                 caption += (f" · progression {full_years.index[0]} → "
                             f"{full_years.index[-1]} : "
                             f"{'+' if growth >= 0 else ''}{growth * 100:.0f} %")
+            streak = 0
+            for i in range(len(full_years) - 1, 0, -1):
+                if full_years.iloc[i] > full_years.iloc[i - 1]:
+                    streak += 1
+                else:
+                    break
+            caption += f" · hausses consécutives : {streak} an(s)"
+            if len(full_years) > 1 and full_years.iloc[0] > 0:
+                cagr = ((full_years.iloc[-1] / full_years.iloc[0])
+                        ** (1 / (len(full_years) - 1)) - 1)
+                caption += f" · tendance {cagr * 100:+.0f} %/an"
             st.caption(caption + " · Total versé par année civile "
                        "(versements des 5 dernières années, Yahoo).")
     with st.expander("🏢 Entreprise & données clés"):
@@ -2225,6 +2345,8 @@ def fundamental_row(ticker: str, zm: dict) -> dict:
         "Piège": TRAP_EMOJI.get(value_trap_risk(ticker, info)[0], "⚪"),
         "Qualité %": (round(score / max_score * 100)
                       if max_score else float("nan")),
+        "PEG": (round(p, 2) if (p := peg_value(info)) is not None
+                else float("nan")),
         "Cours (€)": round(price, 2) if price else float("nan"),
         "Jour %": (round(day_chg, 2)
                    if day_chg is not None else float("nan")),
@@ -2573,10 +2695,34 @@ GLOSSARY = [
          "• &lt; −10 pts : le marché valorisait plus de croissance que la "
          "société n'en délivre — décote suspecte, risque de casse de "
          "régime <span style='color:red'>(rouge)</span>."),
+        ("PEG",
+         "P/E ÷ croissance des bénéfices (Yahoo) : combien paie-t-on chaque "
+         "point de croissance ? &lt; 1 : croissance pas chère · 1-2 : "
+         "raisonnable · &gt; 2 : chère. Une décote avec un PEG bas est "
+         "beaucoup plus intéressante qu'à PEG élevé. Calcul Yahoo basé sur "
+         "sa croissance estimée : à recouper avec la croissance réelle."),
+        ("P/E forward",
+         "P/E calculé sur les bénéfices <b>attendus</b> des prochains "
+         "exercices, à comparer au P/E « trailing » (dernier exercice "
+         "publié). Forward plus bas = le marché anticipe des bénéfices en "
+         "hausse : la décote peut se résorber d'elle-même. Forward plus "
+         "haut = dégradation attendue, décote souvent justifiée."),
         ("Consensus / Potentiel %",
          "Recommandation moyenne des analystes (achat à vente) et objectif "
          "de cours moyen, en % au-dessus/en-dessous du cours (Yahoo). "
          "Opinion retardée sur l'action : un indice, pas un signal."),
+        ("Surprises de résultats",
+         "Écart entre le bénéfice annoncé et l'estimation des analystes, "
+         "trimestre par trimestre. Battre souvent (🟢 3/4 et plus) = "
+         "exécution fiable ; manquer souvent = la méfiance du marché est "
+         "justifiée. La date des prochains résultats est aussi un risque : "
+         "les cours réagissent fortement à l'annonce."),
+        ("Nombre d'actions (rachats / dilution)",
+         "Variation annuelle du nombre d'actions en circulation (~3 ans). "
+         "En baisse : l'entreprise rachète ses propres titres — chaque "
+         "action détient plus d'entreprise, le bénéfice par action monte "
+         "plus vite que le bénéfice total. En hausse : dilution des "
+         "actionnaires (paiement en actions, levée de capital)."),
         ("Var. 52 semaines / écart au plus haut",
          "Performance sur un an glissant et distance au plus haut des 52 "
          "dernières semaines. Contexte de momentum, utile pour repérer une "
