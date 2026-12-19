@@ -1700,8 +1700,8 @@ def view_gallery() -> None:
             st.session_state[f"galcol_{field}"] = (
                 "(tous)" if field in CATEGORICAL_TABLE_COLS else "")
 
-    hlist, hfav, hdel, hname, hsave, hopp = st.columns(
-        [1.9, 2.0, 0.5, 2.2, 0.5, 1.2])
+    hlist, hfav, hdel, hren, hname, hsave, hopp = st.columns(
+        [1.9, 2.0, 0.5, 0.5, 2.2, 0.5, 1.2])
     with hlist:
         chosen = st.selectbox("Liste affichée", options, index=default_idx,
                               format_func=mark_favorite)
@@ -1729,9 +1729,34 @@ def view_gallery() -> None:
                 help=f"Effacer le favori « {pick} »",
                 on_click=delete_preset, args=(pick,)):
             pass
+
+        def rename_preset(old: str, new: str) -> None:
+            settings = load_settings()
+            galerie = settings["filter_presets"]["galerie"]
+            if not new or new == old:
+                return
+            if new in galerie:
+                st.toast(f"« {new} » existe déjà : renommage annulé.")
+                return
+            galerie[new] = galerie.pop(old)
+            save_settings(settings)
+            st.session_state["gal_preset_pick"] = new
+            st.session_state["gal_preset_name"] = ""
+            st.toast(f"Favori « {old} » renommé en « {new} ».")
+
+        if pick != "—" and st.button(
+                "✏️", use_container_width=True,
+                help=f"Renommer le favori « {pick} » avec le nom saisi "
+                     "dans le champ à droite",
+                on_click=rename_preset,
+                args=(pick, st.session_state.get("gal_preset_name", ""))):
+            pass
     with hname:
         preset_name = st.text_input("Nouveau favori", key="gal_preset_name",
-                                    placeholder="Nom du nouveau favori…")
+                                    placeholder=("Nouveau nom pour "
+                                                 f"« {pick} »…"
+                                                 if pick != "—" else
+                                                 "Nom du nouveau favori…"))
     with hsave:
         st.markdown("&nbsp;", unsafe_allow_html=True)
         if st.button("💾", use_container_width=True,
