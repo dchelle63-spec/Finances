@@ -1866,6 +1866,14 @@ def view_gallery() -> None:
             st.session_state["gal_preset_name"] = ""
             st.toast(f"Favori « {name} » {'mis à jour' if existed else 'sauvegardé'}.")
 
+        def update_preset(name: str) -> None:
+            settings = load_settings()
+            galerie = settings.setdefault("filter_presets", {}).setdefault("galerie", {})
+            galerie[name] = current_preset()
+            save_settings(settings)
+            st.session_state["gal_preset_name"] = ""
+            st.toast(f"Favori « {name} » mis à jour.")
+
         def delete_preset(name: str) -> None:
             settings = load_settings()
             del settings["filter_presets"]["galerie"][name]
@@ -1901,6 +1909,10 @@ def view_gallery() -> None:
                       on_click=save_preset,
                       help="Zones + filtres principaux + filtres de colonnes.")
             if pick != "—":
+                st.button(f"💾 Mettre à jour « {pick} »", use_container_width=True,
+                          on_click=update_preset, args=(pick,),
+                          help="Remplace les filtres du favori sélectionné par "
+                               "ceux affichés actuellement.")
                 cr, cd = st.columns(2)
                 if cr.button("✏️ Renommer", use_container_width=True,
                              help=f"Renommer « {pick} » avec le nom saisi "
@@ -3171,12 +3183,18 @@ def inject_css() -> None:
         " font-size:0.78rem; padding:2px 6px;}"
         "[data-testid='stMultiSelect'] span[data-baseweb='tag'] svg"
         " {width:0.9rem; height:0.9rem;}"
+        ".stApp [data-testid='stTextInput'] input, .stApp"
+        " [data-testid='stNumberInput'] input"
+        " {min-height: 1.7rem; padding: 2px 8px; font-size: 0.85rem;}"
         ".stApp [data-testid='stTextInput'] input {max-width: 170px;}"
         ".stApp [data-testid='stSelectbox'] div[data-baseweb='select']"
         " {max-width: 200px;}"
         ".stApp [data-testid='stMultiSelect'] div[data-baseweb='select']"
         " {max-width: 260px;}"
         ".stApp [data-testid='stNumberInput'] input {max-width: 110px;}"
+        ".stApp div[data-baseweb='select'] > div"
+        " {min-height: 1.7rem; padding-top: 2px; padding-bottom: 2px;"
+        " font-size: 0.85rem;}"
         "</style>", unsafe_allow_html=True)
 
 
