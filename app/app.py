@@ -16,6 +16,7 @@ from urllib.parse import quote
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -3185,9 +3186,10 @@ def _wpx(px: int) -> dict:
 
 def inject_css() -> None:
     """Compactage global : barre supérieure masquée, hauteur des champs
-    réduite, puces multiselect vertes. Injecté par un script qui crée la
-    feuille de style au runtime : les sanitiseurs (DOMPurify) retirent
-    les <style> statiques des versions récentes de Streamlit."""
+    réduite, puces multiselect vertes. Injecté depuis une iframe de
+    composant qui écrit la feuille de style dans la page principale :
+    toutes les voies HTML classiques (st.markdown, st.html) sont
+    nettoyées par DOMPurify dans les versions récentes de Streamlit."""
     css = (
         "[data-testid='stHeader'] {display: none;}"
         ".block-container {padding-top: 0.7rem; padding-bottom: 1.2rem;}"
@@ -3207,20 +3209,14 @@ def inject_css() -> None:
         " padding:2px 6px !important;}"
         ".stApp span[data-baseweb='tag'] svg"
         " {width:0.9rem !important; height:0.9rem !important;}")
-    js = ("<script>(function(){"
-          "if(document.getElementById('app-compact')){return;}"
-          "var s=document.createElement('style');"
+    js = ("<script>(function(){try{"
+          "var d=window.parent.document;"
+          "if(d.getElementById('app-compact')){return;}"
+          "var s=d.createElement('style');"
           f"s.id='app-compact';s.textContent={json.dumps(css)};"
-          "document.head.appendChild(s);})()</script>")
-    html = getattr(st, "html", None)
-    if html is not None:
-        try:
-            html(js, unsafe_allow_javascript=True)
-            return
-        except TypeError:
-            html("<style>" + css + "</style>")
-            return
-    st.markdown("<style>" + css + "</style>", unsafe_allow_html=True)
+          "d.head.appendChild(s);"
+          "}catch(e){}})()</script>")
+    components.html(js, height=0, scrolling=False)
 
 
 def main() -> None:
