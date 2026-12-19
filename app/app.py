@@ -3185,8 +3185,9 @@ def _wpx(px: int) -> dict:
 
 def inject_css() -> None:
     """Compactage global : barre supérieure masquée, largeur plafonnée,
-    espacements verticaux réduits."""
-    st.markdown(
+    espacements verticaux réduits. Passe par st.html : les versions
+    récentes de Streamlit retirent les <style> de st.markdown."""
+    css = (
         "<style>"
         "[data-testid='stHeader'] {display: none;}"
         ".block-container {padding-top: 0.7rem; padding-bottom: 1.2rem;}"
@@ -3194,23 +3195,24 @@ def inject_css() -> None:
         "[data-testid='stExpander'] {margin-top: 0.1rem; margin-bottom: 0.1rem;}"
         "[data-testid='stDataFrame'] {margin-top: 0.1rem;}"
         "[data-testid='stTabs'] [data-baseweb='tab'] {padding: 4px 10px;}"
-        ".stApp div[data-baseweb='select']"
-        " {max-width: 240px !important; min-width: 0 !important;}"
         ".stApp div[data-baseweb='select'] > div"
         " {min-height: 1.9rem !important; padding-top: 2px !important;"
         " padding-bottom: 2px !important; font-size: 0.85rem !important;}"
         ".stApp input[type='text'], .stApp input[type='number']"
         " {min-height: 1.9rem !important; padding: 2px 8px !important;"
         " font-size: 0.85rem !important;}"
-        ".stApp [data-testid='stTextInput'] input {max-width: 170px !important;}"
-        ".stApp [data-testid='stNumberInput'] input {max-width: 110px !important;}"
         ".stApp span[data-baseweb='tag']"
         " {background:#e8f5e9 !important; border:1px solid #a5d6a7 !important;"
         " color:#1b5e20 !important; font-size:0.78rem !important;"
         " padding:2px 6px !important;}"
         ".stApp span[data-baseweb='tag'] svg"
         " {width:0.9rem !important; height:0.9rem !important;}"
-        "</style>", unsafe_allow_html=True)
+        "</style>")
+    html = getattr(st, "html", None)
+    if html is not None:
+        html(css)
+    else:
+        st.markdown(css, unsafe_allow_html=True)
 
 
 def main() -> None:
