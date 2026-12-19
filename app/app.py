@@ -524,6 +524,10 @@ def show_table(rows: list[dict], key_prefix: str = "table") -> None:
             "", display_text="↗", width="small",
             help="Ouvrir l'analyse dans un nouvel onglet"),
     }
+    if "Retirer" in df.columns:
+        config["Retirer"] = st.column_config.LinkColumn(
+            "", display_text="✖", width="small",
+            help="Retirer cette valeur de la liste")
     st.dataframe(style_table(df), hide_index=True, column_config=config,
                  use_container_width=True, height=min(800, 40 * len(df) + 90))
 
@@ -2129,6 +2133,30 @@ def fiche_url(ticker: str) -> str:
     return f"?fiche={ticker}"
 
 
+def remove_url(ticker: str, list_name: str) -> str:
+    """URL de retrait d'une valeur d'une liste (cellules st.dataframe :
+    lien absolu nécessaire, paramètres traités dans main())."""
+    host = ""
+    try:
+        host = st.context.headers.get("Host", "")
+    except Exception:  # noqa: BLE001
+        host = ""
+    q = quote(list_name, safe="")
+    if host:
+        return f"http://{host}/?gest_del={ticker}&gest_list={q}"
+    return f"?gest_del={ticker}&gest_list={q}"
+
+
+def remove_member(list_name: str, ticker: str) -> None:
+    """Retire une valeur d'une liste (bouton ✖ du tableau de gestion)."""
+    lists = load_lists()
+    if list_name in lists and ticker in lists[list_name]:
+        lists[list_name].remove(ticker)
+        save_lists(lists)
+        st.toast(f"**{ticker}** retiré de « {list_name} »")
+    st.session_state["gest_chosen"] = list_name
+
+
 @st.cache_data(ttl=1800, show_spinner=False)
 def fundamental_row(ticker: str, zm: dict) -> dict:
     """Ligne de fondamentaux d'une valeur (mise en cache 30 min)."""
@@ -2297,13 +2325,21 @@ def view_manage() -> None:
 
     st.subheader(f"Fondamentaux — {chosen}")
     st.caption("Cliquez sur un en-tête de colonne pour trier. Croissances : variation "
-               "annuelle du chiffre d'affaires / des bénéfices (Yahoo, dernier exercice).")
+               "annuelle du chiffre d'affaires / des bénéfices (Yahoo, dernier exercice). "
+               "Le bouton ✖ retire la valeur de la liste (un onglet s'ouvre, la liste "
+               "est mise à jour).")
     if not lists[chosen]:
         st.info("Liste vide.")
         return
     with st.spinner("Chargement des fondamentaux..."):
         rows = fundamentals_rows(lists[chosen],
                                  zone_map(st.session_state.get("years")))
+    for r, t in zip(rows, lists[chosen]):
+        r["Retirer"] = remove_url(t, chosen)
+    rows = [{k: r[k] for k in ("Logo", "Valeur", "Fiche", "Retirer")}
+            | {k: v for k, v in r.items()
+               if k not in ("Logo", "Valeur", "Fiche", "Retirer")}
+            for r in rows]
     show_table(rows, key_prefix="gestion")
 
 
@@ -2970,10 +3006,17 @@ def main() -> None:
 
     query = st.query_params
     focus = query.get("fiche") or query.get("ticker")
+    if query.get("gest_del"):
+        remove_member(query.get("gest_list", ""), query["gest_del"])
+        query["view"] = "gestion"
+        del query["gest_del"]
+        del query["gest_list"]
     if query.get("view") == "analyse" or query.get("fiche"):
         view_analysis(focus_ticker=focus)
     elif query.get("view") == "glossaire":
         view_glossary_page()
+    elif query.get("view") == "gestion":
+        view_manage()
     else:
         view = st.sidebar.radio("Vue", ["📖 Principe", "Analyse d'une valeur",
                                         "Galerie des listes",

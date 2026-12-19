@@ -106,8 +106,8 @@ Quatre vues :
   vs cours » (≥ −5 pts).
 - **Gestion des listes** : création, renommage, suppression et favori
   dans un popover « ⚙️ Gérer » ; ajout de valeurs par un multiselect
-  avec recherche (à gauche), retrait par le multiselect des membres (à
-  droite), et tableau des fondamentaux (cours, P/E,
+  avec recherche, et retrait par le bouton ✖ à droite du nom dans le
+  tableau des fondamentaux (cours, P/E,
   rendement, dette/FP, marges, ROE, croissances CA et bénéfices, bêta,
   z-score, zone, tendance) triable par colonne.
 - **📖 Principe** : onglet pédagogique expliquant la méthode (soldes,
