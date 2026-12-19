@@ -628,7 +628,7 @@ def clear_all_filters() -> None:
     st.session_state["gal_trend"] = "—"
     st.session_state["gal_preset_pick"] = "—"
     for field in COLUMN_FILTERS:
-        st.session_state.pop(f"galcol_{field}", None)
+        st.session_state[f"galcol_{field}"] = ""
 
 
 def apply_filter_preset(presets: dict) -> None:
@@ -641,7 +641,7 @@ def apply_filter_preset(presets: dict) -> None:
         clear_all_filters()
         return
     for field in COLUMN_FILTERS:
-        st.session_state.pop(f"galcol_{field}", None)
+        st.session_state[f"galcol_{field}"] = ""
     for key, value in presets[pick].items():
         if key == "gal_coherent" and isinstance(value, bool):
             value = "≥ −2 pts" if value else "—"
@@ -3171,6 +3171,12 @@ def inject_css() -> None:
         " font-size:0.78rem; padding:2px 6px;}"
         "[data-testid='stMultiSelect'] span[data-baseweb='tag'] svg"
         " {width:0.9rem; height:0.9rem;}"
+        ".stApp [data-testid='stTextInput'] input {max-width: 170px;}"
+        ".stApp [data-testid='stSelectbox'] div[data-baseweb='select']"
+        " {max-width: 200px;}"
+        ".stApp [data-testid='stMultiSelect'] div[data-baseweb='select']"
+        " {max-width: 260px;}"
+        ".stApp [data-testid='stNumberInput'] input {max-width: 110px;}"
         "</style>", unsafe_allow_html=True)
 
 
