@@ -3184,11 +3184,11 @@ def _wpx(px: int) -> dict:
 
 
 def inject_css() -> None:
-    """Compactage global : barre supérieure masquée, largeur plafonnée,
-    espacements verticaux réduits. Passe par st.html : les versions
-    récentes de Streamlit retirent les <style> de st.markdown."""
+    """Compactage global : barre supérieure masquée, hauteur des champs
+    réduite, puces multiselect vertes. Injecté par un script qui crée la
+    feuille de style au runtime : les sanitiseurs (DOMPurify) retirent
+    les <style> statiques des versions récentes de Streamlit."""
     css = (
-        "<style>"
         "[data-testid='stHeader'] {display: none;}"
         ".block-container {padding-top: 0.7rem; padding-bottom: 1.2rem;}"
         "[data-testid='stVerticalBlock'] {gap: 0.45rem;}"
@@ -3206,13 +3206,21 @@ def inject_css() -> None:
         " color:#1b5e20 !important; font-size:0.78rem !important;"
         " padding:2px 6px !important;}"
         ".stApp span[data-baseweb='tag'] svg"
-        " {width:0.9rem !important; height:0.9rem !important;}"
-        "</style>")
+        " {width:0.9rem !important; height:0.9rem !important;}")
+    js = ("<script>(function(){"
+          "if(document.getElementById('app-compact')){return;}"
+          "var s=document.createElement('style');"
+          f"s.id='app-compact';s.textContent={json.dumps(css)};"
+          "document.head.appendChild(s);})()</script>")
     html = getattr(st, "html", None)
     if html is not None:
-        html(css)
-    else:
-        st.markdown(css, unsafe_allow_html=True)
+        try:
+            html(js, unsafe_allow_javascript=True)
+            return
+        except TypeError:
+            html("<style>" + css + "</style>")
+            return
+    st.markdown("<style>" + css + "</style>", unsafe_allow_html=True)
 
 
 def main() -> None:
