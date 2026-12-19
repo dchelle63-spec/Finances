@@ -1946,8 +1946,8 @@ def view_gallery() -> None:
                    on_click=clear_all_filters,
                    help="Remet tous les filtres (y compris les colonnes) "
                         "à zéro.")
-        o1, _o2, _o3 = st.columns(3)
-        opp_level = o1.selectbox(
+        z1, c1, c2, c3, c4, c5 = st.columns(6)
+        opp_level = z1.selectbox(
             "🎯 Opportunité min.", OPPORTUNITY_OPTIONS, key="gal_opp",
             **_wpx(240),
             help="Note « Opportunité 1-2 ans » (0-5) du bandeau de fiche : "
