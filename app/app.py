@@ -1238,17 +1238,18 @@ def coherence_render(trend_pct: float | None, info: dict,
                                "nettement inférieure", "red")
     arrow = "↗" if trend_pct >= 0 else "↘"
     st.markdown(f"⚖️ **Bénéfices vs cours** → :{color}[{emoji} {label}]")
-    c1, c2, c3 = st.columns(3)
-    c1.caption(f"**Tendance prix** : {arrow} {trend_pct:+.1f} %/an")
-    detail = f" — EPS {eps * 100:+.1f}"
+    detail = f"EPS {eps * 100:+.1f}"
     if div_yield:
         detail += f" · rend. {div_yield * 100:.1f}"
-    c2.caption(f"**Fondamentaux** : {fund * 100:+.1f} %/an{detail}")
     if gap_pts < 0:
-        c3.caption(f"**Écart** : ~{abs(gap_pts)} pts/an au-delà des "
-                   "fondamentaux")
+        ecart = f"~{abs(gap_pts)} pts/an au-delà des fondamentaux"
     else:
-        c3.caption("**Écart** : dans les fondamentaux, multiple stable")
+        ecart = "dans les fondamentaux, multiple stable"
+    st.markdown(
+        f"| Tendance prix | Fondamentaux | Écart |\n"
+        f"|---|---|---|\n"
+        f"| {arrow} {trend_pct:+.1f} %/an | {fund * 100:+.1f} %/an"
+        f" ({detail}) | {ecart} |")
     return True
 
 
