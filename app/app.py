@@ -1237,17 +1237,7 @@ def coherence_render(trend_pct: float | None, info: dict,
         emoji, label, color = ("🔴", "décote suspecte : croissance "
                                "nettement inférieure", "red")
     arrow = "↗" if trend_pct >= 0 else "↘"
-    tint, vtext = {"green": ("#e8f5e9", "#1e7e34"),
-                   "orange": ("#fff3e0", "#b26a00"),
-                   "red": ("#fdecea", "#c0392b")}[color]
-    head = ("<span style='display:inline-block;border:1px solid #d8d8e0;"
-            "border-radius:6px;padding:3px 10px;background:#fafbff;"
-            "margin:0 6px 4px 0'><b style='font-size:0.85rem'>"
-            "⚖️ Bénéfices vs cours</b></span>"
-            f"<span style='display:inline-block;border:1px solid {vtext};"
-            f"border-radius:6px;padding:3px 10px;background:{tint};"
-            f"margin:0 6px 4px 0'><b style='font-size:0.85rem;"
-            f"color:{vtext}'>{emoji} {label}</b></span>")
+    st.markdown(f"⚖️ **Bénéfices vs cours** → :{color}[{emoji} {label}]")
     detail = f" (EPS {eps * 100:+.1f}"
     if div_yield:
         detail += f" · rend. {div_yield * 100:.1f}"
@@ -1257,7 +1247,6 @@ def coherence_render(trend_pct: float | None, info: dict,
         ecart = f"~{abs(gap_pts)} pts/an au-delà des fondamentaux"
     else:
         ecart = "dans les fondamentaux, multiple stable"
-    st.markdown(head, unsafe_allow_html=True)
     st.markdown(
         chip_html("Tendance prix", f"{arrow} {trend_pct:+.1f} %/an", "#1a1a2e")
         + chip_html("Fondamentaux", f"{fund * 100:+.1f} %/an{detail}",
