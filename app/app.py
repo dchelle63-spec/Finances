@@ -1049,12 +1049,21 @@ def value_trap_risk(ticker: str, info: dict) -> tuple[str, str, list[str]]:
     divs = get_events(ticker).get("dividends") or []
     if divs:
         s = pd.Series({pd.Timestamp(d): a for d, a in divs}).sort_index()
-        ttm = s.rolling("365D").sum().dropna()
-        if not ttm.empty and ttm.iloc[-1] < ttm.max() * 0.8:
-            details.append(f"🔴 Dividende sur 12 mois : {ttm.iloc[-1]:.2f} "
-                           f"vs pic {ttm.max():.2f} — coupé de "
-                           f"{(1 - ttm.iloc[-1] / ttm.max()) * 100:.0f} %")
-            bad += 1
+        today = pd.Timestamp.now().normalize()
+        annual = s.groupby(s.index.year).sum()
+        done = annual[annual.index < today.year]
+        peak = float(done.tail(3).max()) if len(done) else 0.0
+        if peak > 0 and not s.empty:
+            last_date = s.index[-1]
+            win = s[s.index > last_date - pd.Timedelta(days=365)]
+            if float(win.sum()) > 1.25 * peak and len(win) > 1:
+                win = win.iloc[1:]
+            ttm = float(win.sum())
+            if ttm < peak * 0.8:
+                details.append(f"🔴 Dividende sur 12 mois : {ttm:.2f} "
+                               f"vs pic annuel {peak:.2f} — coupé de "
+                               f"{(1 - ttm / peak) * 100:.0f} %")
+                bad += 1
     rev = get_eps_revisions(ticker)
     rev_labels = {"0y": "exercice en cours", "+1y": "exercice suivant"}
     rev_bad = rev_warn = False
