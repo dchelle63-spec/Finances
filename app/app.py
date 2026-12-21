@@ -1363,8 +1363,8 @@ def metric_row(info: dict, summary: dict, df: pd.DataFrame,
     else:
         colored_metric(cols[1], "Score qualité", "—", "#555555")
     trend = summary.get("annual_trend_pct")
-    colored_metric(cols[2], "Tendance",
-                   f"{trend:+.1f} %/an" if trend is not None else "—",
+    colored_metric(cols[2], "Tendance /an",
+                   f"{trend:+.1f} %" if trend is not None else "—",
                    rule_color(trend, "tendance"))
     colored_metric(cols[3], "Bêta", fmt(info.get("beta")),
                    rule_color(info.get("beta"), "beta", higher_better=False))
