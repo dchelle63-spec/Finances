@@ -1162,7 +1162,6 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
     trend_arrow = "↗" if (trend_val or 0) >= 0 else "↘"
     fig.update_layout(
         title=(None if compact else
-               f"{name} ({ticker}) — "
                f"<span style='color:{color}'>{label}</span> · "
                f"<span style='color:{rule_color(trend_val, 'tendance')}'>"
                f"{trend_arrow} {trend_val} %/an</span>"),
@@ -1254,16 +1253,9 @@ def coherence_note(trend_pct: float | None, info: dict, statements: dict) -> str
 def channel_caption(summary: dict, years_label: str, compact: bool = False) -> str:
     zone = current_zone(summary["zscore"])
     color = zone_color(zone)
-    trend_color = rule_color(summary["annual_trend_pct"], "tendance")
-    if compact:
-        return (f"Canal {years_label} · "
-                f"<span style='color:{color};font-weight:600'>{ZONE_LABELS[zone]}</span> · "
-                f"z-score {summary['zscore']:+.2f}")
-    return (f"Canal de régression logarithmique {years_label} · zone active : "
+    return (f"Canal {years_label} · "
             f"<span style='color:{color};font-weight:600'>{ZONE_LABELS[zone]}</span> · "
-            f"z-score : {summary['zscore']:+.2f} · tendance : "
-            f"<span style='color:{trend_color};font-weight:600'>"
-            f"{summary['annual_trend_pct']} %/an</span>")
+            f"z-score {summary['zscore']:+.2f}")
 
 
 def hex_to_rgba(hex_color: str, alpha: float) -> str:
@@ -1626,10 +1618,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
         st.caption("⚖️ Bénéfices vs cours : croissance des bénéfices "
                    "indisponible pour cette valeur (états financiers Yahoo "
                    "insuffisants).")
-    footer = [channel_caption(summary, st.session_state.get("years_label", "10 ans"))]
-    footer.append(f"Score qualité : {score}/{max_score}")
-    footer.append("Données Yahoo Finance, à recouper avant toute décision.")
-    st.caption(" · ".join(footer), unsafe_allow_html=True)
+    st.caption("Données Yahoo Finance, à recouper avant toute décision.")
     with st.expander(f"🎯 Détail du score qualité ({score}/{max_score})"):
         if failed:
             st.markdown("Critères **non** respectés : " + " · ".join(f"_{f}_" for f in failed))
