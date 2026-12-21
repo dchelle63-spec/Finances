@@ -1161,10 +1161,7 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
     trend_val = summary["annual_trend_pct"]
     trend_arrow = "↗" if (trend_val or 0) >= 0 else "↘"
     fig.update_layout(
-        title=(None if compact else
-               f"<span style='color:{color}'>{label}</span> · "
-               f"<span style='color:{rule_color(trend_val, 'tendance')}'>"
-               f"{trend_arrow} {trend_val} %/an</span>"),
+        title=None,
         title_font_color="#1a1a2e",
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
@@ -1172,7 +1169,7 @@ def channel_figure(df: pd.DataFrame, ticker: str, summary: dict,
                    title="Cours (log)" if not compact else None),
         height=height,
         margin=dict(l=10 if compact else 20, r=10 if compact else 20,
-                    t=10 if compact else 60, b=16 if compact else 64),
+                    t=10, b=16 if compact else 64),
         legend=(dict(orientation="h", yanchor="top", y=-0.06,
                      font=dict(size=11), tracegroupgap=4)
                 if not compact else None),
@@ -1347,7 +1344,7 @@ def metric_row(info: dict, summary: dict, df: pd.DataFrame,
             return "—"
         return f"{value * 100:.1f} %" if pct else f"{value:.{digits}f}"
 
-    cols = st.columns(9)
+    cols = st.columns(10)
     price = info.get("currentPrice") or info.get("regularMarketPrice")
     prev = info.get("previousClose")
     if price is None and not df.empty:
@@ -1365,23 +1362,27 @@ def metric_row(info: dict, summary: dict, df: pd.DataFrame,
                        score_color(s, max_s))
     else:
         colored_metric(cols[1], "Score qualité", "—", "#555555")
-    colored_metric(cols[2], "Bêta", fmt(info.get("beta")),
+    trend = summary.get("annual_trend_pct")
+    colored_metric(cols[2], "Tendance",
+                   f"{trend:+.1f} %/an" if trend is not None else "—",
+                   rule_color(trend, "tendance"))
+    colored_metric(cols[3], "Bêta", fmt(info.get("beta")),
                    rule_color(info.get("beta"), "beta", higher_better=False))
-    colored_metric(cols[3], "P/E",
+    colored_metric(cols[4], "P/E",
                    fmt(info.get("trailingPE"), digits=1), zcolor)
     dy = dividend_yield_fraction(info)
-    colored_metric(cols[4], "Rendement",
+    colored_metric(cols[5], "Rendement",
                    fmt(dy, pct=True) if dy else "—",
                    rule_color(dy * 100 if dy else None, "rendement"))
-    colored_metric(cols[5], "Dette / FP", fmt(info.get("debtToEquity"), digits=0),
+    colored_metric(cols[6], "Dette / FP", fmt(info.get("debtToEquity"), digits=0),
                    rule_color(info.get("debtToEquity"), "dette", higher_better=False))
     margin = info.get("operatingMargins")
     roe = info.get("returnOnEquity")
-    colored_metric(cols[6], "Marge op.", fmt(margin, pct=True),
+    colored_metric(cols[7], "Marge op.", fmt(margin, pct=True),
                    rule_color(margin * 100 if margin is not None else None, "marge_op"))
-    colored_metric(cols[7], "ROE", fmt(roe, pct=True),
+    colored_metric(cols[8], "ROE", fmt(roe, pct=True),
                    rule_color(roe * 100 if roe is not None else None, "roe"))
-    colored_metric(cols[8], "Z-score canal", f"{summary['zscore']:+.2f}", zcolor)
+    colored_metric(cols[9], "Z-score canal", f"{summary['zscore']:+.2f}", zcolor)
     avg_yield = dividend_yield_5y_fraction(info)
     if dy is not None and avg_yield:
         diff = dy * 100 - avg_yield
@@ -2767,6 +2768,10 @@ GLOSSARY = [
 ]
 
 
+def _bpart(text: str, color: str) -> str:
+    return f"<span style='color:{color};font-weight:600'>{text}</span>"
+
+
 def opportunity_breakdown(ticker: str, info: dict, zscore: float | None,
                           trend_pct: float | None, score: int,
                           max_score: int) -> tuple[float | None, list[str]]:
@@ -2777,7 +2782,7 @@ def opportunity_breakdown(ticker: str, info: dict, zscore: float | None,
     """
     if zscore is None:
         return None, ["pas de canal, décote inconnue"]
-    parts = [f"Décote {zscore:+.1f}σ"]
+    parts = [_bpart(f"Décote {zscore:+.1f}σ", "#1e7e34")]
     if zscore > 0:
         return None, parts
     pts = 0.0
@@ -2792,18 +2797,22 @@ def opportunity_breakdown(ticker: str, info: dict, zscore: float | None,
         pts += 1
     elif ratio >= 0.6:
         pts += 0.5
-    parts.append(f"Qualité {score}/{max_score}")
+    qcolor = ("#1e7e34" if ratio >= 0.6
+              else ("#b26a00" if ratio >= 0.4 else "#c0392b"))
+    parts.append(_bpart(f"Qualité {score}/{max_score}", qcolor))
     vt_color, _, _ = value_trap_risk(ticker, info)
-    trap = {"vert": ("🟢", 1), "gris": ("⚪", 0), "orange": ("🟠", 0),
-            "rouge": ("🔴", -1)}[vt_color]
+    trap = {"vert": ("🟢", 1, "#1e7e34"), "gris": ("⚪", 0, "#5a5a6a"),
+            "orange": ("🟠", 0, "#b26a00"), "rouge": ("🔴", -1, "#c0392b")
+            }[vt_color]
     pts += trap[1]
-    parts.append(f"Piège {trap[0]}")
+    parts.append(_bpart(f"Piège {trap[0]}", trap[2]))
     rev = get_eps_revisions(ticker)
     revs = [d["current"] / d["90d"] - 1 for d in rev.values()
             if d.get("90d") and d.get("current")]
     if revs:
         worst = min(revs)
-        parts.append(f"Révisions {worst * 100:+.0f} %")
+        parts.append(_bpart(f"Révisions {worst * 100:+.0f} %",
+                            "#1e7e34" if worst >= 0 else "#c0392b"))
         if worst >= 0.02:
             pts += 0.5
         elif worst <= -0.05:
@@ -2813,8 +2822,11 @@ def opportunity_breakdown(ticker: str, info: dict, zscore: float | None,
     gap = coherence_gap(trend_pct, info, get_statements(ticker))
     if gap is not None:
         gap_r = round(gap * 100)
-        parts.append(f"Bénéfices vs cours {gap_r:+d} pts".replace("+0", "0")
-                     if gap_r else "Bénéfices vs cours 0 pts")
+        gtxt = (f"Bénéfices vs cours {gap_r:+d} pts".replace("+0", "0")
+                if gap_r else "Bénéfices vs cours 0 pts")
+        gcolor = ("#1e7e34" if gap_r >= -2
+                  else ("#c0392b" if gap_r < -10 else "#b26a00"))
+        parts.append(_bpart(gtxt, gcolor))
         if gap_r >= -2:
             pts += 0.5
         elif gap_r < -10:
