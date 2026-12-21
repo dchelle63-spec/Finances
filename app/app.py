@@ -20,6 +20,8 @@ import streamlit.components.v1 as components
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from analysis.backtest import aggregate as backtest_aggregate
+from analysis.backtest import collect_signals as backtest_collect
 from analysis.regression import channel_summary, regression_channel  # noqa: E402
 from analysis.screener import (DEFAULT_THRESHOLDS,  # noqa: E402
                                dividend_yield_fraction,  # noqa: E402
@@ -3033,6 +3035,79 @@ def view_glossary_page() -> None:
     render_glossary()
 
 
+def view_backtest() -> None:
+    st.subheader("🧪 Backtest des décotes")
+    st.caption("À chaque date passée, le canal est recalculé en ne voyant "
+               "que les prix antérieurs (fenêtre expanding) : signal = "
+               "z-score sous le seuil. Performance mesurée = cours futur "
+               "à 6/12/24 mois. Le marché = médiane de toutes les "
+               "évaluations de l'univers sur les mêmes périodes. Limites : "
+               "les fondamentaux ne sont pas historisés (le score "
+               "Opportunité complet ne peut pas être rejoué) et "
+               "l'univers actuel introduit un biais de survivant.")
+    lists = load_settings().get("lists", {})
+    universe = st.selectbox("Univers backtesté",
+                            ["Toutes les valeurs"] + list(lists))
+    if universe == "Toutes les valeurs":
+        tickers = sorted(all_ticker_names())
+    else:
+        tickers = list(lists.get(universe, []))
+    tickers = [t for t in tickers if get_prices(t, None) is not None]
+    if not tickers:
+        st.warning("Aucun historique de prix pour cet univers.")
+        return
+    st.caption(f"{len(tickers)} valeurs · une évaluation par mois · "
+               "premier calcul long (cache ensuite).")
+
+    @st.cache_data(show_spinner=False)
+    def run(tickers_key: tuple) -> list[dict]:
+        dfs = {t: get_prices(t, None) for t in tickers_key}
+        return backtest_collect({t: d for t, d in dfs.items() if d is not None})
+
+    if st.button("▶️ Lancer le backtest", type="primary"):
+        with st.spinner(f"Rejeu du canal sur {len(tickers)} valeurs…"):
+            st.session_state["bt_records"] = run(tuple(tickers))
+    records = st.session_state.get("bt_records")
+    if not records:
+        st.info("Cliquez sur ▶️ Lancer le backtest.")
+        return
+    rows = backtest_aggregate(records)
+    if not rows:
+        st.warning("Pas assez d'historique pour un seul signal.")
+        return
+    res = pd.DataFrame(rows)
+    res["écart (pts)"] = ((res["median_signal"]
+                           - res["median_marche"]) * 100).round(1)
+    res["réussite"] = (res["reussite"] * 100).round(0).astype(int).astype(str) + " %"
+    res["signal (médiane)"] = (res["median_signal"] * 100).round(1)
+    res["marché (médiane)"] = (res["median_marche"] * 100).round(1)
+    res["tendance (médiane)"] = res["median_tendance"].round(1)
+    st.markdown("**Résultats par seuil de décote et horizon :**")
+    st.dataframe(res[["seuil", "horizon", "signaux", "evaluables", "valeurs",
+                      "réussite", "signal (médiane)", "marché (médiane)",
+                      "écart (pts)", "tendance (médiane)"]],
+                 use_container_width=True, hide_index=True)
+    st.caption("Lecture : « écart (pts) » = médiane des rendements des "
+               "signaux moins médiane du marché, en points de %. "
+               "« tendance » = croissance annuelle médiane du canal au "
+               "moment du signal (rendement attendu si retour à la "
+               "tendance).")
+
+    sig = pd.DataFrame(records)
+    sig = sig[sig["zscore"] <= -1]
+    if not sig.empty:
+        st.markdown("**Signaux ≤ −1σ par valeur :**")
+        grp = (sig.groupby("ticker")
+               .agg(signaux=("zscore", "size"),
+                    premiere=("date", "min"), derniere=("date", "max"),
+                    r12=("r252", "median"))
+               .reset_index())
+        grp["r12"] = (grp["r12"] * 100).round(1)
+        grp.columns = ["ticker", "signaux", "1er signal", "dernier signal",
+                       "12 mois (médiane %)"]
+        st.dataframe(grp, use_container_width=True, hide_index=True)
+
+
 def view_settings() -> None:
     s = load_settings()
     tab_zones, tab_ind, tab_cons, tab_src, tab_glo = st.tabs(
@@ -3251,6 +3326,7 @@ def main() -> None:
     else:
         view = st.sidebar.radio("Vue", ["📖 Principe", "Analyse d'une valeur",
                                         "Galerie des listes",
+                                        "🧪 Backtest",
                                         "Gestion des listes", "Réglages"])
         if view == "📖 Principe":
             view_principle()
@@ -3258,6 +3334,8 @@ def main() -> None:
             view_analysis(focus_ticker=focus)
         elif view == "Galerie des listes":
             view_gallery()
+        elif view == "🧪 Backtest":
+            view_backtest()
         elif view == "Gestion des listes":
             view_manage()
         else:
