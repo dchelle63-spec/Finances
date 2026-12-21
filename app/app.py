@@ -2791,7 +2791,7 @@ def opportunity_breakdown(ticker: str, info: dict, zscore: float | None,
     """
     if zscore is None:
         return None, ["pas de canal, décote inconnue"]
-    parts = [_bpart(f"Décote {zscore:+.1f}σ", "#1e7e34")]
+    parts = [_bpart(f"Décote {round(zscore, 1) + 0.0:+.1f}σ", "#1e7e34")]
     if zscore > 0:
         return None, parts
     pts = 0.0
