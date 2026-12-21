@@ -2243,11 +2243,6 @@ def view_gallery() -> None:
                                        if trend is not None else "#555555")
                         trend_str = (f"{trend:+.1f} %/an" if trend is not None
                                      else "—")
-                        profile_short = ({ "hyper": "🚀", "croissance": "📈",
-                                           "faible": "🐢"}.get(profile[0], "")
-                                         if (profile := growth_class(
-                                             info, get_statements(ticker)))
-                                         else "")
                         opp_pts, _ = opportunity_breakdown(
                             ticker, info, zm.get(ticker, {}).get("zscore"),
                             trend, score, max_score)
@@ -2267,7 +2262,6 @@ def view_gallery() -> None:
                             f"<b style='color:{score_color(score, max_score)}'>"
                             f"{score}/{max_score}</b>"
                             f" · <b style='color:{trend_color}'>{arrow} {trend_str}</b>"
-                            + (f" · {profile_short}" if profile_short else "")
                             + (f" · 🎯 <b style='color:{opp_hex}' "
                                f"title=\"Opportunité 1-2 ans : {opp_str}/5\">"
                                f"{opp_str}</b>" if opp_str else "")
