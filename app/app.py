@@ -1505,10 +1505,9 @@ def business_section(info: dict) -> None:
     cols[3].metric("Taux de distribution",
                    _fmt_ratio(payout, pct=True) if payout is not None else "—")
     bits = []
-    avg_yield = info.get("fiveYearAvgDividendYield")
+    avg_yield = dividend_yield_5y_fraction(info)
     if avg_yield:
-        bits.append(f"Rendement moyen 5 ans : {avg_yield:.1f} %"
-                    + (" (le chiffre Yahoo est déjà en %)" if avg_yield < 1 else ""))
+        bits.append(f"Rendement moyen 5 ans : {avg_yield * 100:.1f} %")
     if info.get("dividendRate"):
         bits.append(f"Dividende annuel courant : {info['dividendRate']:.2f} €")
     if bits:

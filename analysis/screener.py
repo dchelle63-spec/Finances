@@ -125,9 +125,9 @@ def quality_score(info: dict, zscore: float | None,
                    None if div_yield is None
                    else div_yield >= t["dividend_yield_min"]))
 
-    avg_yield = _norm_yield(info.get("fiveYearAvgDividendYield"))
+    avg_yield = dividend_yield_5y_fraction(info)
     checks.append(("rendement ≥ moyenne 5 ans",
-                   None if (div_yield is None or not avg_yield)
+                   None if (div_yield is None or avg_yield is None)
                    else div_yield >= avg_yield))
 
     rate, shares, fcf = (info.get("dividendRate"), info.get("sharesOutstanding"),
@@ -166,8 +166,14 @@ def dividend_yield_fraction(info: dict) -> float | None:
 
 
 def dividend_yield_5y_fraction(info: dict) -> float | None:
-    """Rendement moyen sur 5 ans en fraction (0.03 = 3 %)."""
-    return _norm_yield(info.get("fiveYearAvgDividendYield"))
+    """Rendement moyen sur 5 ans en fraction (0.03 = 3 %).
+
+    Yahoo renvoie 0 ou des valeurs dérisoires pour certaines valeurs :
+    en dessous de 0.1 % (plancher réaliste, même Hermès est ~0.8 %), la
+    donnée est considérée comme non exploitable.
+    """
+    value = _norm_yield(info.get("fiveYearAvgDividendYield"))
+    return value if value is not None and value >= 0.001 else None
 
 
 def _row_median(statements: dict | None, section: str, row: str) -> float | None:
