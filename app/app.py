@@ -788,7 +788,7 @@ def get_pe_history(ticker: str) -> tuple[pd.Series | None, str]:
         return None, "yahoo"
 
 
-def pe_figure(df: pd.DataFrame, eps: pd.Series) -> tuple[go.Figure, float, float]:
+def pe_figure(df: pd.DataFrame, eps: pd.Series) -> tuple:
     """P/E reconstitué = cours / EPS annuel maintenu jusqu'au résultat suivant."""
     prices = df.set_index("date")["close"]
     grid = eps.index.union(prices.index)
@@ -796,7 +796,14 @@ def pe_figure(df: pd.DataFrame, eps: pd.Series) -> tuple[go.Figure, float, float
     pe = (prices / eps_daily).dropna()
     pe = pe[(pe > 0) & (pe < 200)]
     median = float(pe.median())
+    q1 = float(pe.quantile(0.25))
+    q3 = float(pe.quantile(0.75))
     fig = go.Figure()
+    fig.add_trace(go.Scatter(
+        x=[pe.index[0], pe.index[-1], pe.index[-1], pe.index[0]],
+        y=[q1, q1, q3, q3], name="Zone habituelle (Q1–Q3)",
+        fill="toself", fillcolor="rgba(122,165,216,0.18)",
+        line=dict(width=0), hoverinfo="skip"))
     fig.add_trace(go.Scatter(x=pe.index, y=pe, name="P/E",
                              line=dict(width=1, color="#1a1a2e"),
                              hovertemplate="%{x|%d/%m/%Y} : %{y:.1f}<extra></extra>"))
@@ -808,8 +815,11 @@ def pe_figure(df: pd.DataFrame, eps: pd.Series) -> tuple[go.Figure, float, float
                              marker=dict(size=10, color="#2563eb"),
                              hovertemplate="P/E actuel : %{y:.1f}<extra></extra>"))
     fig.update_layout(height=300, margin=dict(l=20, r=20, t=40, b=30),
-                      hovermode="x unified")
-    return fig, float(pe.iloc[-1]), median
+                      hovermode="x unified",
+                      yaxis=dict(tickfont=dict(size=10),
+                                 title=dict(font=dict(size=10))),
+                      xaxis=dict(tickfont=dict(size=10)))
+    return fig, float(pe.iloc[-1]), median, q1, q3
 
 
 def _stmt_series(stmt: dict, table: str, key: str) -> pd.Series:
@@ -1640,36 +1650,66 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                            "fournit ~4-5 exercices annuels.")
     with st.expander("📊 Historiques financiers — dividende · BPA · "
                      "P/E · cash-flow"):
+        green, orange, red, gray = "#1e7e34", "#b26a00", "#c0392b", "#5a5a6a"
+
+        def cs(text: str, color: str) -> str:
+            return (f"<span style='color:{color};font-weight:600'>"
+                    f"{text}</span>")
+
         col_l, col_r = st.columns(2)
         with col_l:
-            st.caption("💵 Dividende versé (€ / action / an)")
+            st.caption("💵 Dividende vs BPA (€ / action) — couverture")
             divs = get_events(ticker).get("dividends") or []
+            eps_b, eps_src = get_pe_history(ticker)
             if not divs:
                 st.caption("Pas de dividende sur les 5 dernières années.")
             else:
                 s = pd.Series({pd.Timestamp(d): a for d, a in divs}
                               ).sort_index()
                 annual = s.groupby(s.index.year).sum()
-                fig = go.Figure(go.Bar(
-                    x=annual.index.astype(str), y=annual,
-                    marker_color="#7aa5d8",
+                years = sorted(set(annual.index.astype(int))
+                               | (set(eps_b.index.year.astype(int))
+                                  if eps_b is not None and not eps_b.empty
+                                  else set()))
+                div_by = {int(y): float(v) for y, v in annual.items()}
+                eps_by = ({int(y): float(v)
+                           for y, v in eps_b.items()}
+                          if eps_b is not None and not eps_b.empty else {})
+                fig = go.Figure()
+                fig.add_trace(go.Bar(
+                    x=[str(y) for y in years],
+                    y=[div_by.get(y, 0) for y in years],
+                    name="Dividende", marker_color="#7aa5d8",
                     hovertemplate="%{x} : %{y:.2f} €<extra></extra>"))
-                fig.update_layout(height=220, margin=dict(l=10, r=10,
-                                 t=5, b=28),
-                                  yaxis=dict(title="€ / action / an"))
+                if eps_by:
+                    fig.add_trace(go.Bar(
+                        x=[str(y) for y in years],
+                        y=[eps_by.get(y, 0) for y in years],
+                        name="BPA", marker_color="#2ecc71",
+                        hovertemplate="%{x} : %{y:.2f} €<extra></extra>"))
+                fig.update_layout(barmode="group", height=220,
+                                  margin=dict(l=10, r=10, t=5, b=28),
+                                  legend=dict(orientation="h", yanchor="bottom",
+                                              y=1.0, font=dict(size=10)),
+                                  yaxis=dict(title="€ / action",
+                                             tickfont=dict(size=10),
+                                             title_font=dict(size=10)),
+                                  xaxis=dict(tickfont=dict(size=10)))
                 st.plotly_chart(fig, use_container_width=True, height=220,
                                 theme=None)
-                last_date, last_amt = s.index[-1], float(s.iloc[-1])
                 ttm = s.rolling("365D").sum().dropna()
                 full_years = annual.iloc[:-1] if len(annual) > 1 else annual
-                caption = (f"Dernier versement {last_amt:.2f} € le "
-                           f"{last_date:%d/%m/%Y}"
+                caption = (f"Dernier versement {float(s.iloc[-1]):.2f} € le "
+                           f"{s.index[-1]:%d/%m/%Y}"
                            + (f" · sur 12 mois {ttm.iloc[-1]:.2f} €"
                               if not ttm.empty else ""))
                 if len(full_years) >= 2 and full_years.iloc[0] > 0:
                     cagr = ((full_years.iloc[-1] / full_years.iloc[0])
                             ** (1 / (len(full_years) - 1)) - 1)
-                    caption += f" · tendance {cagr * 100:+.0f} %/an"
+                    ccol = green if cagr >= 0 else red
+                    emoji = "📈" if cagr >= 0 else "📉"
+                    caption += (" · " + cs(f"{emoji} tendance "
+                                           f"{cagr * 100:+.0f} %/an", ccol))
                 streak = 0
                 for i in range(len(full_years) - 1, 0, -1):
                     if full_years.iloc[i] > full_years.iloc[i - 1]:
@@ -1677,35 +1717,73 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                     else:
                         break
                 caption += f" · hausses consécutives : {streak} an(s)"
-                st.caption(caption + " · Total par année civile (Yahoo).")
+                if (eps_b is not None and not eps_b.empty and not ttm.empty
+                        and ttm.iloc[-1] > 0 and eps_b.iloc[-1] > 0):
+                    cover = float(eps_b.iloc[-1] / ttm.iloc[-1])
+                    if cover >= 2:
+                        caption += (" · " + cs(f"✅ couvert {cover:.1f}x "
+                                               "par le BPA", green))
+                    elif cover >= 1:
+                        caption += (" · " + cs(f"⚠️ juste couvert "
+                                               f"{cover:.1f}x", orange))
+                    else:
+                        caption += (" · " + cs(f"🔴 non couvert "
+                                               f"({cover:.1f}x)", red))
+                st.caption(caption, unsafe_allow_html=True)
         with col_r:
-            st.caption("📊 Bénéfice par action (€ / action)")
-            eps_b, eps_src = get_pe_history(ticker)
+            st.caption("📊 BPA réalisé (plein) et estimé (hachuré, €)")
             if eps_b is None or eps_b.empty:
                 st.caption("Historique du BPA indisponible.")
             else:
-                fig = go.Figure(go.Bar(
-                    x=eps_b.index.year.astype(str), y=eps_b,
-                    marker_color="#7aa5d8",
+                rev = get_eps_revisions(ticker)
+                est0 = (rev.get("0y") or {}).get("current")
+                est1 = (rev.get("+1y") or {}).get("current")
+                last_year = int(eps_b.index[-1].year)
+                rx, ry = list(eps_b.index.year.astype(str)), list(eps_b)
+                ex, ey = [], []
+                if est0 and last_year + 1 > last_year and float(est0) > 0:
+                    ex.append(str(last_year + 1))
+                    ey.append(float(est0))
+                if est1 and float(est1) > 0:
+                    ex.append(str(last_year + 2))
+                    ey.append(float(est1))
+                fig = go.Figure()
+                fig.add_trace(go.Bar(
+                    x=rx, y=ry, name="BPA réalisé", marker_color="#7aa5d8",
                     hovertemplate="%{x} : %{y:.2f} €<extra></extra>"))
+                if ex:
+                    fig.add_trace(go.Bar(
+                        x=ex, y=ey, name="Estimation",
+                        marker_color="rgba(122,165,216,0.55)",
+                        marker_pattern_shape="/",
+                        hovertemplate="%{x} (est.) : %{y:.2f} €<extra></extra>"))
                 fig.update_layout(height=220, margin=dict(l=10, r=10,
                                  t=5, b=28),
-                                  yaxis=dict(title="€ / action"))
+                                  legend=dict(orientation="h", yanchor="bottom",
+                                              y=1.0, font=dict(size=10)),
+                                  yaxis=dict(title="€ / action",
+                                             tickfont=dict(size=10),
+                                             title_font=dict(size=10)),
+                                  xaxis=dict(tickfont=dict(size=10)))
                 st.plotly_chart(fig, use_container_width=True, height=220,
                                 theme=None)
                 bits = [f"BPA {eps_b.iloc[-1]:.2f} €",
                         f"médiane {eps_b.median():.2f} €"]
                 cagr = _cagr_label(eps_b)
                 if cagr:
-                    bits.append(f"tendance {cagr}")
+                    bits.append(cs(f"{'📈' if cagr.startswith('+') else '📉'} "
+                                   f"tendance {cagr}",
+                                   green if cagr.startswith("+") else red))
                 neg = eps_b[eps_b <= 0]
                 if not neg.empty:
-                    bits.append(f"négatif : "
-                                f"{', '.join(str(y) for y in neg.index.year)}")
+                    bits.append(cs(f"🔴 pertes : "
+                                   f"{', '.join(str(y) for y in neg.index.year)}",
+                                   red))
                 src = ("~15 exercices (EODHD)" if eps_src == "EODHD"
                        else f"{eps_b.index.min():%Y}–{eps_b.index.max():%Y}"
                             " (Yahoo, ~4 exercices)")
-                st.caption(" · ".join(bits) + f" · {src}.")
+                st.caption(" · ".join(bits) + f" · {src}.",
+                           unsafe_allow_html=True)
         col_l, col_r = st.columns(2)
         with col_l:
             st.caption("📈 P/E — cours / BPA annuel")
@@ -1718,13 +1796,26 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                 if full is None or full.empty:
                     st.caption("Historique de cours indisponible.")
                 else:
-                    fig, current_pe, median_pe = pe_figure(full, eps)
+                    fig, current_pe, median_pe, q1, q3 = pe_figure(full, eps)
                     st.plotly_chart(fig, use_container_width=True,
                                     height=220, theme=None)
+                    if current_pe <= median_pe:
+                        status = cs("🙂 sous la médiane : plus bas "
+                                    "qu'habituellement", green)
+                    elif current_pe <= q3:
+                        status = cs("😐 dans sa zone habituelle", gray)
+                    elif current_pe <= q3 * 1.15:
+                        status = cs("😕 au-dessus de sa zone habituelle",
+                                    orange)
+                    else:
+                        status = cs("🔴 nettement au-dessus de sa zone "
+                                    "habituelle", red)
                     st.caption(f"P/E actuel {current_pe:.1f} · médiane "
-                               f"{median_pe:.1f}"
+                               f"{median_pe:.1f} · "
+                               + status
                                + (" · source EODHD" if eps_source == "EODHD"
-                                  else " · Yahoo (~4 exercices)"))
+                                  else " · Yahoo (~4 exercices)"),
+                               unsafe_allow_html=True)
         with col_r:
             st.caption("💹 Cash-flows (millions) — OCF · FCF · résultat net")
             stmt = get_statements(ticker)
@@ -1755,7 +1846,10 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                                   margin=dict(l=10, r=10, t=5, b=28),
                                   legend=dict(orientation="h", yanchor="bottom",
                                               y=1.0, font=dict(size=10)),
-                                  yaxis=dict(title="millions"))
+                                  yaxis=dict(title="millions",
+                                             tickfont=dict(size=10),
+                                             title_font=dict(size=10)),
+                                  xaxis=dict(tickfont=dict(size=10)))
                 st.plotly_chart(fig, use_container_width=True, height=220,
                                 theme=None)
                 sym = {"EUR": "€", "USD": "$", "GBP": "£"}.get(
@@ -1768,12 +1862,24 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                 if not ni.empty:
                     bits.append(f"RN {ni.iloc[-1] / 1e6:,.0f} M{sym}")
                 if not ocf.empty and ocf.iloc[0] > 0 and ocf.iloc[-1] > 0:
-                    bits.append(f"OCF {_cagr_label(ocf)}")
+                    p = _cagr_label(ocf)
+                    bits.append(cs(f"OCF {p}",
+                                   green if p.startswith("+") else red))
                 if not fcf.empty and fcf.iloc[0] > 0 and fcf.iloc[-1] > 0:
-                    bits.append(f"FCF {_cagr_label(fcf)}")
-                st.caption(" · ".join(bits)
-                           + " · dernier exercice · FCF << résultat net = "
-                             "signal de vigilance.")
+                    p = _cagr_label(fcf)
+                    bits.append(cs(f"FCF {p}",
+                                   green if p.startswith("+") else red))
+                if not fcf.empty and not ni.empty and ni.iloc[-1] > 0:
+                    if fcf.iloc[-1] >= ni.iloc[-1]:
+                        bits.append(cs("✅ FCF ≥ résultat net", green))
+                    elif fcf.iloc[-1] >= 0.7 * ni.iloc[-1]:
+                        bits.append(cs("⚠️ FCF un peu sous le RN", orange))
+                    else:
+                        bits.append(cs("🔴 FCF << RN : bénéfices sans cash, "
+                                       "vigilance", red))
+                st.caption(" · ".join(bits), unsafe_allow_html=True)
+    with st.expander("🏢 Entreprise & données clés"):
+        business_section(info)
     with st.expander("🏢 Entreprise & données clés"):
         business_section(info)
     with st.expander("🏢 Entreprise & données clés"):
