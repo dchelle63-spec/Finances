@@ -1447,10 +1447,13 @@ def extreme_discount_context(info: dict, df: pd.DataFrame, ticker: str) -> None:
             for item in news[:6]:
                 date_str = (f" — {item['date']:%d/%m/%Y}"
                             if item.get("date") is not None else "")
+                src = (f" · _{item['provider']}_"
+                       if item.get("provider") else "")
                 if item.get("url"):
-                    st.markdown(f"- [{item['title']}]({item['url']}){date_str}")
+                    st.markdown(f"- [{item['title']}]({item['url']})"
+                                f"{src}{date_str}")
                 else:
-                    st.markdown(f"- {item['title']}{date_str}")
+                    st.markdown(f"- {item['title']}{src}{date_str}")
         else:
             st.caption("Aucune actualité disponible.")
         with st.expander("🏢 Business model de la société"):
@@ -1631,6 +1634,29 @@ def view_analysis(focus_ticker: str | None = None) -> None:
         st.caption("⚖️ Bénéfices vs cours : croissance des bénéfices "
                    "indisponible pour cette valeur (états financiers Yahoo "
                    "insuffisants).")
+    with st.expander("📰 Actualités & avis externes"):
+        news = get_news(ticker)
+        if news:
+            for item in news:
+                date_str = (f" — {item['date']:%d/%m/%Y}"
+                            if item.get("date") is not None else "")
+                src = (f" · _{item['provider']}_"
+                       if item.get("provider") else "")
+                if item.get("url"):
+                    st.markdown(f"- [{item['title']}]({item['url']})"
+                                f"{src}{date_str}")
+                else:
+                    st.markdown(f"- {item['title']}{src}{date_str}")
+        else:
+            st.caption("Aucune actualité Yahoo disponible.")
+        st.markdown(news_links_row(display_name(ticker), ticker),
+                    unsafe_allow_html=True)
+        st.caption("Yahoo agrège déjà l'essentiel des sources (Boursier, "
+                   "Reuters, Business Wire…) ; les badges ouvrent les "
+                   "recherches spécialisées : notes d'analystes, interviews "
+                   "vidéo des dirigeants, dépôts réglementés AMF. Une baisse "
+                   "liée à un événement ponctuel ou sectoriel ne se lit pas "
+                   "comme une casse structurelle.")
     st.caption("Données Yahoo Finance, à recouper avant toute décision.")
     with st.expander(f"🎯 Détail du score qualité ({score}/{max_score})"):
         if failed:
@@ -3033,6 +3059,27 @@ def view_glossary_page() -> None:
     """Glossaire seul, accessible depuis les bandeaux de la fiche."""
     st.subheader("📖 Glossaire")
     render_glossary()
+
+
+def news_links_row(name: str, ticker: str) -> str:
+    """Badges-liens vers les recherches spécialisées pour une valeur."""
+    def chip(label: str, url: str) -> str:
+        return (f"<a href='{url}' target='_blank' style='display:inline-block;"
+                f"border:1px solid #d8d8e0;border-radius:6px;padding:3px 10px;"
+                f"background:#fafbff;margin:0 6px 4px 0;color:#2563eb;"
+                f"text-decoration:none;font-size:0.82rem'>{label}</a>")
+
+    name_q = quote(name)
+    return (chip("📰 Boursier.com",
+                 f"https://www.google.com/search?q={quote('site:boursier.com ' + ticker)}")
+            + chip("🧭 Zonebourse",
+                   f"https://www.zonebourse.com/recherche/?q={quote(ticker)}")
+            + chip("🎥 Interviews dirigeants",
+                   f"https://www.youtube.com/results?search_query={name_q + '+interview+CEO'}")
+            + chip("🏛️ Communiqués réglementés",
+                   f"https://www.google.com/search?q={quote('site:info-financiere.fr \"' + name + '\"')}")
+            + chip("🌐 Google Actualités",
+                   f"https://news.google.com/search?q={name_q}%20OR%20{quote(ticker)}"))
 
 
 def view_backtest() -> None:

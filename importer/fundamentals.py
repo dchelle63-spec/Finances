@@ -69,16 +69,20 @@ def fetch_news(ticker: str, limit: int = 8) -> list[dict]:
     raw = yf.Ticker(ticker).news or []
     out = []
     for item in raw[:limit]:
+        provider = None
         if isinstance(item, dict) and isinstance(item.get("content"), dict):
             content = item["content"]
             title = content.get("title")
             url = ((content.get("canonicalUrl") or {}).get("url")
                    or (content.get("clickThroughUrl") or {}).get("url"))
             date = content.get("pubDate") or content.get("displayTime")
+            provider = (content.get("provider") or {}).get("displayName")
         else:
             title = item.get("title") if isinstance(item, dict) else None
             url = item.get("link") if isinstance(item, dict) else None
             date = item.get("providerPublishTime") if isinstance(item, dict) else None
+            provider = ((item.get("provider") or {}).get("displayName")
+                        if isinstance(item, dict) else None)
         if not title:
             continue
         ts = None
@@ -88,7 +92,8 @@ def fetch_news(ticker: str, limit: int = 8) -> list[dict]:
                       if isinstance(date, (int, float)) else pd.Timestamp(date))
             except Exception:  # noqa: BLE001
                 ts = None
-        out.append({"title": title, "url": url, "date": ts})
+        out.append({"title": title, "url": url, "date": ts,
+                    "provider": provider})
     return out
 
 
