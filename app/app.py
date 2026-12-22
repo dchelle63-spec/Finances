@@ -1734,9 +1734,41 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                 bits.append(f"FCF {fcf.iloc[-1] / 1e6:,.0f} M{sym}")
             if not fcf.empty:
                 bits.append(f"médiane FCF {fcf.median() / 1e6:,.0f} M{sym}")
+            if not ocf.empty and ocf.iloc[0] > 0 and ocf.iloc[-1] > 0:
+                bits.append(f"progression OCF {_cagr_label(ocf)}")
+            if not fcf.empty and fcf.iloc[0] > 0 and fcf.iloc[-1] > 0:
+                bits.append(f"progression FCF {_cagr_label(fcf)}")
             st.caption(" · ".join(bits)
                        + " · dernier exercice et médiane des exercices "
                          "fournis par Yahoo (~4 ans).")
+    with st.expander("📊 Historique du BPA"):
+        eps_b, eps_src = get_pe_history(ticker)
+        if eps_b is None or eps_b.empty:
+            st.caption("Historique de bénéfice par action indisponible.")
+        else:
+            fig = go.Figure(go.Bar(
+                x=eps_b.index.year.astype(str), y=eps_b,
+                marker_color="#7aa5d8",
+                hovertemplate="%{x} : %{y:.2f} €<extra></extra>"))
+            fig.update_layout(height=240,
+                              margin=dict(l=10, r=10, t=10, b=30),
+                              yaxis=dict(title="€ / action"))
+            st.plotly_chart(fig, use_container_width=True, height=240,
+                            theme=None)
+            source_label = (f"Historique des bénéfices : {eps_src}"
+                            if eps_src == "EODHD" else
+                            f"{eps_b.index.min():%Y} à {eps_b.index.max():%Y} "
+                            "(Yahoo ne fournit que ~4 exercices)")
+            bits = [f"BPA dernier exercice : {eps_b.iloc[-1]:.2f} €",
+                    f"médiane : {eps_b.median():.2f} €"]
+            cagr = _cagr_label(eps_b)
+            if cagr:
+                bits.append(f"tendance {cagr}")
+            neg = eps_b[eps_b <= 0]
+            if not neg.empty:
+                bits.append(f"exercice(s) négatif(s) : "
+                            f"{', '.join(str(y) for y in neg.index.year)}")
+            st.caption(" · ".join(bits) + f" · {source_label}.")
     with st.expander("🏢 Entreprise & données clés"):
         business_section(info)
 
@@ -2982,6 +3014,17 @@ def view_glossary_page() -> None:
     st.subheader("📖 Glossaire")
     render_glossary()
 
+
+
+def _cagr_label(s: pd.Series) -> str:
+    """Taux de progression annualisé d'une série, vide si non calculable."""
+    if len(s) < 2:
+        return ""
+    first, last = float(s.iloc[0]), float(s.iloc[-1])
+    if first > 0 and last > 0:
+        cagr = (last / first) ** (1 / (len(s) - 1)) - 1
+        return f"{cagr * 100:+.0f} %/an"
+    return ""
 
 
 def view_backtest() -> None:
