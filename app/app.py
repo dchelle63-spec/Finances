@@ -37,8 +37,8 @@ from importer import fundamentals, prices as price_importer  # noqa: E402
 from importer.store import DataStore  # noqa: E402
 
 # Durées de validité du cache disque (heures) : les fondamentaux et
-# états financiers bougent lentement, les news plus vite.
-DISK_TTL_HOURS = {"info": 6, "events": 12, "statements": 168, "news": 6,
+# états financiers bougent lentement.
+DISK_TTL_HOURS = {"info": 6, "events": 12, "statements": 168,
                   "pe": 168, "revisions": 72, "shares": 168}
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -267,19 +267,6 @@ def get_eps_revisions(ticker: str) -> dict:
         diskcache.save(f"revisions_{ticker}", data)
     return data
 
-
-@st.cache_data(ttl=3600, show_spinner=False)
-def get_news(ticker: str) -> list[dict]:
-    disk = diskcache.load(f"news_{ticker}", DISK_TTL_HOURS["news"])
-    if disk is not None:
-        return disk
-    try:
-        data = fundamentals.fetch_news(ticker)
-    except Exception:  # noqa: BLE001
-        return []
-    if data:
-        diskcache.save(f"news_{ticker}", data)
-    return data
 
 
 PARALLEL_WORKERS = 12
@@ -1405,65 +1392,6 @@ def metric_row(info: dict, summary: dict, df: pd.DataFrame,
     return None
 
 
-def extreme_discount_context(info: dict, df: pd.DataFrame, ticker: str) -> None:
-    with st.container(border=True):
-        st.markdown("### 🔍 Décote extrême : examiner la raison")
-        price = info.get("currentPrice") or info.get("regularMarketPrice")
-        if price is None and not df.empty:
-            price = float(df["close"].iloc[-1])
-        entry = discount_entry(df, load_settings()["extreme_sigma"])
-        if entry:
-            entry_date, drop = entry
-            st.markdown(
-                f"Le cours est en décote extrême depuis le "
-                f"**{entry_date:%d/%m/%Y}** ; baisse de **{drop:.0f} %** depuis le "
-                f"sommet des ~6 mois précédant l'entrée dans la zone.")
-        events = get_events(ticker)
-        if events.get("next_earnings"):
-            st.caption(f"📅 Prochains résultats : "
-                       f"{events['next_earnings'].strftime('%d/%m/%Y')} "
-                       "(les cours réagissent souvent fortement à cette annonce).")
-        cols = st.columns(3)
-        change_52w = info.get("fiftyTwoWeekChange")
-        cols[0].metric("Var. sur 52 semaines",
-                       f"{change_52w * 100:+.0f} %" if change_52w is not None else "—")
-        high = info.get("fiftyTwoWeekHigh")
-        cols[1].metric("Écart au plus haut 52s",
-                       f"-{(1 - price / high) * 100:.0f} %"
-                       if price and high else "—")
-        fwd, trail = info.get("forwardPE"), info.get("trailingPE")
-        cols[2].metric("P/E forward vs trailing",
-                       f"{fwd:.1f} vs {trail:.1f}" if fwd and trail else "—")
-        st.markdown("**Signaux détectés dans les données** (pistes de la décote) :")
-        for flag in discount_red_flags(info):
-            st.markdown(f"- {flag}")
-        target = info.get("targetMeanPrice")
-        if target and price:
-            st.caption(f"Objectif moyen des analystes : {target:.2f} € "
-                       f"soit {(target / price - 1) * 100:+.0f} % vs cours actuel.")
-        st.markdown("**Actualités récentes** (Yahoo Finance)")
-        news = get_news(ticker)
-        if news:
-            for item in news[:6]:
-                date_str = (f" — {item['date']:%d/%m/%Y}"
-                            if item.get("date") is not None else "")
-                src = (f" · _{item['provider']}_"
-                       if item.get("provider") else "")
-                if item.get("url"):
-                    st.markdown(f"- [{item['title']}]({item['url']})"
-                                f"{src}{date_str}")
-                else:
-                    st.markdown(f"- {item['title']}{src}{date_str}")
-        else:
-            st.caption("Aucune actualité disponible.")
-        with st.expander("🏢 Business model de la société"):
-            st.markdown(info.get("longBusinessSummary")
-                        or "Description indisponible pour cette valeur.")
-        st.caption("⚠️ Le canal de régression ne « voit » pas les changements de "
-                   "régime : ces éléments aident à distinguer une surréaction du "
-                   "marché d'une casse structurelle (profit warning, dilution, "
-                   "dividende supprimé).")
-
 
 def _fmt_amount(value, currency: str = " €") -> str:
     if value is None or pd.isna(value):
@@ -1634,29 +1562,6 @@ def view_analysis(focus_ticker: str | None = None) -> None:
         st.caption("⚖️ Bénéfices vs cours : croissance des bénéfices "
                    "indisponible pour cette valeur (états financiers Yahoo "
                    "insuffisants).")
-    with st.expander("📰 Actualités & avis externes"):
-        news = get_news(ticker)
-        if news:
-            for item in news:
-                date_str = (f" — {item['date']:%d/%m/%Y}"
-                            if item.get("date") is not None else "")
-                src = (f" · _{item['provider']}_"
-                       if item.get("provider") else "")
-                if item.get("url"):
-                    st.markdown(f"- [{item['title']}]({item['url']})"
-                                f"{src}{date_str}")
-                else:
-                    st.markdown(f"- {item['title']}{src}{date_str}")
-        else:
-            st.caption("Aucune actualité Yahoo disponible.")
-        st.markdown(news_links_row(display_name(ticker), ticker),
-                    unsafe_allow_html=True)
-        st.caption("Yahoo agrège déjà l'essentiel des sources (Boursier, "
-                   "Reuters, Business Wire…) ; les badges ouvrent les "
-                   "recherches spécialisées : notes d'analystes, interviews "
-                   "vidéo des dirigeants, dépôts réglementés AMF. Une baisse "
-                   "liée à un événement ponctuel ou sectoriel ne se lit pas "
-                   "comme une casse structurelle.")
     st.caption("Données Yahoo Finance, à recouper avant toute décision.")
     with st.expander(f"🎯 Détail du score qualité ({score}/{max_score})"):
         if failed:
@@ -1774,8 +1679,6 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                 caption += f" · tendance {cagr * 100:+.0f} %/an"
             st.caption(caption + " · Total versé par année civile "
                        "(versements des 5 dernières années, Yahoo).")
-    with st.expander("🏢 Entreprise & données clés"):
-        business_section(info)
     with st.expander("📈 Historique du P/E"):
         eps, eps_source = get_pe_history(ticker)
         if eps is None:
@@ -1796,27 +1699,46 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                 st.caption(f"P/E actuel : {current_pe:.1f} · médiane : {median_pe:.1f} · "
                            f"P/E = cours / EPS annuel (maintenu jusqu'au résultat suivant). "
                            f"{source_label}.")
-    with st.expander("Qu'est-ce que la décote extrême ?"):
-        st.markdown(
-            "Le **z-score** mesure la position du cours par rapport à la droite de "
-            "régression logarithmique, en nombre d'écarts-types (σ). Une **décote "
-            "extrême** (z ≤ -2) signifie que le cours est à plus de 2σ sous la "
-            "tendance de long terme : statistiquement rare (environ 2 à 3 % du temps "
-            "si le cours suivait une loi normale).\n\n"
-            "Deux lectures possibles :\n"
-            "- **Décote vraie** : le marché excède la mauvaise nouvelle — "
-            "historiquement des zones d'achat intéressantes pour des sociétés dont "
-            "les fondamentaux restent solides.\n"
-            "- **Casse structurelle** : le marché anticipe un changement de régime "
-            "(perte d'avantage concurrentiel, dilution, suppression du dividende, "
-            "endettement). Le canal étant construit sur l'historique, il ne « sait » "
-            "pas que la société a changé.\n\n"
-            "La bande -1σ/-2σ est alors colorée en vert et le tronçon de cours "
-            "au-delà de -2σ en **vert foncé** : c'est un signal d'examen, pas un "
-            "signal d'achat. Vérifiez dettes, marges et ROE dans les indicateurs "
-            "ci-dessus avant toute décision.")
-    if current_zone(summary["zscore"]) == "extreme_low":
-        extreme_discount_context(info, df, ticker)
+    with st.expander("💹 Historique du cash-flow"):
+        stmt = get_statements(ticker)
+        ocf = _stmt_series(stmt, "cashflow", "Operating Cash Flow")
+        fcf = _stmt_series(stmt, "cashflow", "Free Cash Flow")
+        if ocf.empty and fcf.empty:
+            st.caption("Historique de cash-flow indisponible (états "
+                       "financiers Yahoo insuffisants).")
+        else:
+            fig = go.Figure()
+            if not ocf.empty:
+                fig.add_trace(go.Bar(
+                    x=ocf.index.year.astype(str), y=ocf / 1e6,
+                    name="Cash-flow d'exploitation", marker_color="#7aa5d8",
+                    hovertemplate="%{x} : %{y:,.0f} M<extra></extra>"))
+            if not fcf.empty:
+                fig.add_trace(go.Bar(
+                    x=fcf.index.year.astype(str), y=fcf / 1e6,
+                    name="Free cash-flow", marker_color="#2ecc71",
+                    hovertemplate="%{x} : %{y:,.0f} M<extra></extra>"))
+            fig.update_layout(barmode="group", height=240,
+                              margin=dict(l=10, r=10, t=10, b=30),
+                              legend=dict(orientation="h", yanchor="bottom",
+                                          y=1.0),
+                              yaxis=dict(title="millions"))
+            st.plotly_chart(fig, use_container_width=True, height=240,
+                            theme=None)
+            sym = {"EUR": "€", "USD": "$", "GBP": "£"}.get(
+                (info.get("currency") or "").upper(), "")
+            bits = []
+            if not ocf.empty:
+                bits.append(f"OCF {ocf.iloc[-1] / 1e6:,.0f} M{sym}")
+            if not fcf.empty:
+                bits.append(f"FCF {fcf.iloc[-1] / 1e6:,.0f} M{sym}")
+            if not fcf.empty:
+                bits.append(f"médiane FCF {fcf.median() / 1e6:,.0f} M{sym}")
+            st.caption(" · ".join(bits)
+                       + " · dernier exercice et médiane des exercices "
+                         "fournis par Yahoo (~4 ans).")
+    with st.expander("🏢 Entreprise & données clés"):
+        business_section(info)
 
 
 def view_gallery() -> None:
@@ -3060,26 +2982,6 @@ def view_glossary_page() -> None:
     st.subheader("📖 Glossaire")
     render_glossary()
 
-
-def news_links_row(name: str, ticker: str) -> str:
-    """Badges-liens vers les recherches spécialisées pour une valeur."""
-    def chip(label: str, url: str) -> str:
-        return (f"<a href='{url}' target='_blank' style='display:inline-block;"
-                f"border:1px solid #d8d8e0;border-radius:6px;padding:3px 10px;"
-                f"background:#fafbff;margin:0 6px 4px 0;color:#2563eb;"
-                f"text-decoration:none;font-size:0.82rem'>{label}</a>")
-
-    name_q = quote(name)
-    return (chip("📰 Boursier.com",
-                 f"https://www.google.com/search?q={quote('site:boursier.com ' + ticker)}")
-            + chip("🧭 Zonebourse",
-                   f"https://www.zonebourse.com/recherche/?q={quote(ticker)}")
-            + chip("🎥 Interviews dirigeants",
-                   f"https://www.youtube.com/results?search_query={name_q + '+interview+CEO'}")
-            + chip("🏛️ Communiqués réglementés",
-                   f"https://www.google.com/search?q={quote('site:info-financiere.fr \"' + name + '\"')}")
-            + chip("🌐 Google Actualités",
-                   f"https://news.google.com/search?q={name_q}%20OR%20{quote(ticker)}"))
 
 
 def view_backtest() -> None:
