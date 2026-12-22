@@ -788,6 +788,11 @@ def get_pe_history(ticker: str) -> tuple[pd.Series | None, str]:
         return None, "yahoo"
 
 
+def panel_title(text: str) -> None:
+    """Titre de panneau en texte plein et foncé (st.caption grise tout)."""
+    st.markdown(f"**{text}**")
+
+
 def chart_layout(fig: go.Figure, ytitle: str | None = None,
                  barmode: str | None = None, b: int = 46) -> None:
     """Style commun des graphiques d'historiques : police foncée bien
@@ -1687,7 +1692,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
 
         col_l, col_r = st.columns(2)
         with col_l:
-            st.caption("💵 Dividende vs BPA (€ / action) — couverture")
+            panel_title("💵 Dividende vs BPA (€ / action) — couverture")
             divs = get_events(ticker).get("dividends") or []
             eps_b, eps_src = get_pe_history(ticker)
             if not divs:
@@ -1751,9 +1756,9 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                     else:
                         caption += (" · " + cs(f"🔴 non couvert "
                                                f"({cover:.1f}x)", red))
-                st.caption(caption, unsafe_allow_html=True)
+                st.markdown(caption, unsafe_allow_html=True)
         with col_r:
-            st.caption("📊 BPA réalisé (plein) et estimé (hachuré, €)")
+            panel_title("📊 BPA réalisé (plein) et estimé (hachuré, €)")
             if eps_b is None or eps_b.empty:
                 st.caption("Historique du BPA indisponible.")
             else:
@@ -1797,11 +1802,11 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                 src = ("~15 exercices (EODHD)" if eps_src == "EODHD"
                        else f"{eps_b.index.min():%Y}–{eps_b.index.max():%Y}"
                             " (Yahoo, ~4 exercices)")
-                st.caption(" · ".join(bits) + f" · {src}.",
-                           unsafe_allow_html=True)
+                st.markdown(" · ".join(bits) + f" · {src}.",
+                            unsafe_allow_html=True)
         col_l, col_r = st.columns(2)
         with col_l:
-            st.caption("📈 P/E — cours / BPA annuel")
+            panel_title("📈 P/E — cours / BPA annuel")
             eps, eps_source = get_pe_history(ticker)
             if eps is None:
                 st.caption("Historique de bénéfices insuffisant pour "
@@ -1825,14 +1830,14 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                     else:
                         status = cs("🔴 nettement au-dessus de sa zone "
                                     "habituelle", red)
-                    st.caption(f"P/E actuel {current_pe:.1f} · médiane "
+                    st.markdown(f"P/E actuel {current_pe:.1f} · médiane "
                                f"{median_pe:.1f} · "
                                + status
                                + (" · source EODHD" if eps_source == "EODHD"
                                   else " · Yahoo (~4 exercices)"),
                                unsafe_allow_html=True)
         with col_r:
-            st.caption("💹 Cash-flows (millions) — OCF · FCF · résultat net")
+            panel_title("💹 Cash-flows (millions) — OCF · FCF · résultat net")
             stmt = get_statements(ticker)
             ocf = _stmt_series(stmt, "cashflow", "Operating Cash Flow")
             fcf = _stmt_series(stmt, "cashflow", "Free Cash Flow")
@@ -1885,7 +1890,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                     else:
                         bits.append(cs("🔴 FCF << RN : bénéfices sans cash, "
                                        "vigilance", red))
-                st.caption(" · ".join(bits), unsafe_allow_html=True)
+                st.markdown(" · ".join(bits), unsafe_allow_html=True)
     with st.expander("🏢 Entreprise & données clés"):
         business_section(info)
 
