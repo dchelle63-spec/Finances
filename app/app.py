@@ -1672,7 +1672,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                                   if eps_b is not None and not eps_b.empty
                                   else set()))
                 div_by = {int(y): float(v) for y, v in annual.items()}
-                eps_by = ({int(y): float(v)
+                eps_by = ({int(y.year): float(v)
                            for y, v in eps_b.items()}
                           if eps_b is not None and not eps_b.empty else {})
                 fig = go.Figure()
