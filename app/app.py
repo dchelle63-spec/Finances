@@ -802,7 +802,7 @@ def pe_figure(df: pd.DataFrame, eps: pd.Series) -> tuple:
     fig.add_trace(go.Scatter(
         x=[pe.index[0], pe.index[-1], pe.index[-1], pe.index[0]],
         y=[q1, q1, q3, q3], name="Zone habituelle (Q1–Q3)",
-        fill="toself", fillcolor="rgba(45,111,223,0.16)",
+        fill="toself", fillcolor="rgba(122,165,216,0.18)",
         line=dict(width=0), hoverinfo="skip"))
     fig.add_trace(go.Scatter(x=pe.index, y=pe, name="P/E",
                              line=dict(width=1, color="#1a1a2e"),
@@ -814,11 +814,14 @@ def pe_figure(df: pd.DataFrame, eps: pd.Series) -> tuple:
                              mode="markers",
                              marker=dict(size=10, color="#2563eb"),
                              hovertemplate="P/E actuel : %{y:.1f}<extra></extra>"))
-    fig.update_layout(height=300, margin=dict(l=20, r=20, t=40, b=30),
+    fig.update_layout(height=300, margin=dict(l=20, r=20, t=40, b=60),
                       hovermode="x unified",
-                      yaxis=dict(tickfont=dict(size=10),
-                                 title=dict(font=dict(size=10))),
-                      xaxis=dict(tickfont=dict(size=10)))
+                      legend=dict(orientation="h", yanchor="top", y=-0.22,
+                                  font=dict(size=12, color="#31333f"),
+                                  bgcolor="rgba(0,0,0,0)"),
+                      yaxis=dict(tickfont=dict(size=12),
+                                 title=dict(font=dict(size=12))),
+                      xaxis=dict(tickfont=dict(size=12)))
     return fig, float(pe.iloc[-1]), median, q1, q3
 
 
@@ -1679,23 +1682,24 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                 fig.add_trace(go.Bar(
                     x=[str(y) for y in years],
                     y=[div_by.get(y, 0) for y in years],
-                    name="Dividende", marker_color="#2d6fdf",
+                    name="Dividende", marker_color="#7aa5d8",
                     hovertemplate="%{x} : %{y:.2f} €<extra></extra>"))
                 if eps_by:
                     fig.add_trace(go.Bar(
                         x=[str(y) for y in years],
                         y=[eps_by.get(y, 0) for y in years],
-                        name="BPA", marker_color="#21a366",
+                        name="BPA", marker_color="#2ecc71",
                         hovertemplate="%{x} : %{y:.2f} €<extra></extra>"))
                 fig.update_layout(barmode="group", height=220,
                                   margin=dict(l=10, r=10, t=5, b=46),
                                   legend=dict(orientation="h", yanchor="top",
-                                              y=-0.22, font=dict(size=10),
+                                              y=-0.22, font=dict(size=12,
+                                                                 color="#31333f"),
                                               bgcolor="rgba(0,0,0,0)"),
                                   yaxis=dict(title="€ / action",
-                                             tickfont=dict(size=10),
-                                             title_font=dict(size=10)),
-                                  xaxis=dict(tickfont=dict(size=10)))
+                                             tickfont=dict(size=12),
+                                             title_font=dict(size=12)),
+                                  xaxis=dict(tickfont=dict(size=12)))
                 st.plotly_chart(fig, use_container_width=True, height=220,
                                 theme=None)
                 ttm_val = dividend_ttm(s)
@@ -1750,23 +1754,24 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                     ey.append(float(est1))
                 fig = go.Figure()
                 fig.add_trace(go.Bar(
-                    x=rx, y=ry, name="BPA réalisé", marker_color="#21a366",
+                    x=rx, y=ry, name="BPA réalisé", marker_color="#7aa5d8",
                     hovertemplate="%{x} : %{y:.2f} €<extra></extra>"))
                 if ex:
                     fig.add_trace(go.Bar(
                         x=ex, y=ey, name="Estimation",
-                        marker_color="rgba(45,111,223,0.45)",
+                        marker_color="rgba(122,165,216,0.55)",
                         marker_pattern_shape="/",
                         hovertemplate="%{x} (est.) : %{y:.2f} €<extra></extra>"))
                 fig.update_layout(height=220, margin=dict(l=10, r=10,
                                  t=5, b=46),
                                   legend=dict(orientation="h", yanchor="top",
-                                              y=-0.22, font=dict(size=10),
+                                              y=-0.22, font=dict(size=12,
+                                                                 color="#31333f"),
                                               bgcolor="rgba(0,0,0,0)"),
                                   yaxis=dict(title="€ / action",
-                                             tickfont=dict(size=10),
-                                             title_font=dict(size=10)),
-                                  xaxis=dict(tickfont=dict(size=10)))
+                                             tickfont=dict(size=12),
+                                             title_font=dict(size=12)),
+                                  xaxis=dict(tickfont=dict(size=12)))
                 st.plotly_chart(fig, use_container_width=True, height=220,
                                 theme=None)
                 bits = [f"BPA {eps_b.iloc[-1]:.2f} €",
@@ -1832,27 +1837,28 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                 if not ocf.empty:
                     fig.add_trace(go.Bar(
                         x=ocf.index.year.astype(str), y=ocf / 1e6,
-                        name="OCF", marker_color="#2d6fdf",
+                        name="OCF", marker_color="#7aa5d8",
                         hovertemplate="%{x} : %{y:,.0f} M<extra></extra>"))
                 if not fcf.empty:
                     fig.add_trace(go.Bar(
                         x=fcf.index.year.astype(str), y=fcf / 1e6,
-                        name="FCF", marker_color="#21a366",
+                        name="FCF", marker_color="#2ecc71",
                         hovertemplate="%{x} : %{y:,.0f} M<extra></extra>"))
                 if not ni.empty:
                     fig.add_trace(go.Bar(
                         x=ni.index.year.astype(str), y=ni / 1e6,
-                        name="Résultat net", marker_color="#ff9f1c",
+                        name="Résultat net", marker_color="#e9a23b",
                         hovertemplate="%{x} : %{y:,.0f} M<extra></extra>"))
                 fig.update_layout(barmode="group", height=220,
                                   margin=dict(l=10, r=10, t=5, b=46),
                                   legend=dict(orientation="h", yanchor="top",
-                                              y=-0.22, font=dict(size=10),
+                                              y=-0.22, font=dict(size=12,
+                                                                 color="#31333f"),
                                               bgcolor="rgba(0,0,0,0)"),
                                   yaxis=dict(title="millions",
-                                             tickfont=dict(size=10),
-                                             title_font=dict(size=10)),
-                                  xaxis=dict(tickfont=dict(size=10)))
+                                             tickfont=dict(size=12),
+                                             title_font=dict(size=12)),
+                                  xaxis=dict(tickfont=dict(size=12)))
                 st.plotly_chart(fig, use_container_width=True, height=220,
                                 theme=None)
                 sym = {"EUR": "€", "USD": "$", "GBP": "£"}.get(
@@ -1881,10 +1887,6 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                         bits.append(cs("🔴 FCF << RN : bénéfices sans cash, "
                                        "vigilance", red))
                 st.caption(" · ".join(bits), unsafe_allow_html=True)
-    with st.expander("🏢 Entreprise & données clés"):
-        business_section(info)
-    with st.expander("🏢 Entreprise & données clés"):
-        business_section(info)
     with st.expander("🏢 Entreprise & données clés"):
         business_section(info)
 
