@@ -788,6 +788,23 @@ def get_pe_history(ticker: str) -> tuple[pd.Series | None, str]:
         return None, "yahoo"
 
 
+def chart_layout(fig: go.Figure, ytitle: str | None = None,
+                 barmode: str | None = None, b: int = 46) -> None:
+    """Style commun des graphiques d'historiques : police foncée bien
+    visible, légende horizontale sous le graphique."""
+    fig.update_layout(height=220, template="plotly_white", barmode=barmode,
+                      margin=dict(l=10, r=10, t=5, b=b),
+                      font=dict(color="#1a1a2e", size=13),
+                      legend=dict(orientation="h", yanchor="top", y=-0.22,
+                                  font=dict(size=13, color="#1a1a2e"),
+                                  bgcolor="rgba(0,0,0,0)"),
+                      yaxis=dict(title=ytitle,
+                                 tickfont=dict(size=13, color="#1a1a2e"),
+                                 title_font=dict(size=13, color="#1a1a2e"),
+                                 nticks=6),
+                      xaxis=dict(tickfont=dict(size=13, color="#1a1a2e")))
+
+
 def pe_figure(df: pd.DataFrame, eps: pd.Series) -> tuple:
     """P/E reconstitué = cours / EPS annuel maintenu jusqu'au résultat suivant."""
     prices = df.set_index("date")["close"]
@@ -814,14 +831,17 @@ def pe_figure(df: pd.DataFrame, eps: pd.Series) -> tuple:
                              mode="markers",
                              marker=dict(size=10, color="#2563eb"),
                              hovertemplate="P/E actuel : %{y:.1f}<extra></extra>"))
-    fig.update_layout(height=300, margin=dict(l=20, r=20, t=40, b=60),
+    fig.update_layout(height=300, template="plotly_white",
+                      margin=dict(l=20, r=20, t=40, b=60),
+                      font=dict(color="#1a1a2e", size=13),
                       hovermode="x unified",
                       legend=dict(orientation="h", yanchor="top", y=-0.22,
-                                  font=dict(size=12, color="#31333f"),
+                                  font=dict(size=13, color="#1a1a2e"),
                                   bgcolor="rgba(0,0,0,0)"),
-                      yaxis=dict(tickfont=dict(size=12),
-                                 title=dict(font=dict(size=12))),
-                      xaxis=dict(tickfont=dict(size=12)))
+                      yaxis=dict(tickfont=dict(size=13, color="#1a1a2e"),
+                                 title=dict(font=dict(size=13,
+                                                      color="#1a1a2e"))),
+                      xaxis=dict(tickfont=dict(size=13, color="#1a1a2e")))
     return fig, float(pe.iloc[-1]), median, q1, q3
 
 
@@ -905,11 +925,17 @@ def quality_figure(qh: pd.DataFrame) -> go.Figure:
             yaxis="y2" if name == "EPS" else "y",
             line=dict(width=2, color=color, dash=dash)))
     fig.update_layout(
-        height=340, margin=dict(l=55, r=75, t=30, b=45),
-        yaxis=dict(title="%", ticksuffix=" %"),
-        yaxis2=dict(overlaying="y", side="right", showgrid=False),
+        height=340, template="plotly_white", font=dict(color="#1a1a2e",
+                                                       size=13),
+        margin=dict(l=55, r=75, t=30, b=45),
+        yaxis=dict(title="%", ticksuffix=" %",
+                   tickfont=dict(size=13, color="#1a1a2e"),
+                   title_font=dict(size=13, color="#1a1a2e")),
+        yaxis2=dict(overlaying="y", side="right", showgrid=False,
+                    tickfont=dict(size=13, color="#1a1a2e")),
+        xaxis=dict(tickfont=dict(size=13, color="#1a1a2e")),
         legend=dict(orientation="h", yanchor="bottom", y=1.0,
-                    xanchor="left", x=0, font=dict(size=12)),
+                    xanchor="left", x=0, font=dict(size=13, color="#1a1a2e")),
         hovermode="x unified")
     return fig
 
@@ -1690,16 +1716,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                         y=[eps_by.get(y, 0) for y in years],
                         name="BPA", marker_color="#2ecc71",
                         hovertemplate="%{x} : %{y:.2f} €<extra></extra>"))
-                fig.update_layout(barmode="group", height=220,
-                                  margin=dict(l=10, r=10, t=5, b=46),
-                                  legend=dict(orientation="h", yanchor="top",
-                                              y=-0.22, font=dict(size=12,
-                                                                 color="#31333f"),
-                                              bgcolor="rgba(0,0,0,0)"),
-                                  yaxis=dict(title="€ / action",
-                                             tickfont=dict(size=12),
-                                             title_font=dict(size=12)),
-                                  xaxis=dict(tickfont=dict(size=12)))
+                chart_layout(fig, ytitle="€ / action", barmode="group")
                 st.plotly_chart(fig, use_container_width=True, height=220,
                                 theme=None)
                 ttm_val = dividend_ttm(s)
@@ -1762,16 +1779,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                         marker_color="rgba(122,165,216,0.55)",
                         marker_pattern_shape="/",
                         hovertemplate="%{x} (est.) : %{y:.2f} €<extra></extra>"))
-                fig.update_layout(height=220, margin=dict(l=10, r=10,
-                                 t=5, b=46),
-                                  legend=dict(orientation="h", yanchor="top",
-                                              y=-0.22, font=dict(size=12,
-                                                                 color="#31333f"),
-                                              bgcolor="rgba(0,0,0,0)"),
-                                  yaxis=dict(title="€ / action",
-                                             tickfont=dict(size=12),
-                                             title_font=dict(size=12)),
-                                  xaxis=dict(tickfont=dict(size=12)))
+                chart_layout(fig, ytitle="€ / action")
                 st.plotly_chart(fig, use_container_width=True, height=220,
                                 theme=None)
                 bits = [f"BPA {eps_b.iloc[-1]:.2f} €",
@@ -1849,16 +1857,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                         x=ni.index.year.astype(str), y=ni / 1e6,
                         name="Résultat net", marker_color="#e9a23b",
                         hovertemplate="%{x} : %{y:,.0f} M<extra></extra>"))
-                fig.update_layout(barmode="group", height=220,
-                                  margin=dict(l=10, r=10, t=5, b=46),
-                                  legend=dict(orientation="h", yanchor="top",
-                                              y=-0.22, font=dict(size=12,
-                                                                 color="#31333f"),
-                                              bgcolor="rgba(0,0,0,0)"),
-                                  yaxis=dict(title="millions",
-                                             tickfont=dict(size=12),
-                                             title_font=dict(size=12)),
-                                  xaxis=dict(tickfont=dict(size=12)))
+                chart_layout(fig, ytitle="millions", barmode="group")
                 st.plotly_chart(fig, use_container_width=True, height=220,
                                 theme=None)
                 sym = {"EUR": "€", "USD": "$", "GBP": "£"}.get(
