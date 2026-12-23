@@ -3,7 +3,38 @@
 import time
 
 import pandas as pd
+import requests
 import yfinance as yf
+
+TRANSLATE_URL = "https://translate.googleapis.com/translate_a/single"
+
+
+def to_french(text: str) -> str | None:
+    """Traduit un texte en français (détection auto, repli None si échec)."""
+    if not text or len(text) > 20000:
+        return None
+    chunks, current = [], ""
+    for part in text.split(". "):
+        if current and len(current) + len(part) > 3500:
+            chunks.append(current)
+            current = part
+        else:
+            current = current + ". " + part if current else part
+    if current:
+        chunks.append(current)
+    out = []
+    for chunk in chunks:
+        try:
+            r = requests.get(TRANSLATE_URL, params={
+                "client": "gtx", "sl": "auto", "tl": "fr", "dt": "t",
+                "q": chunk}, timeout=10)
+            r.raise_for_status()
+            data = r.json()
+            out.append("".join(p[0] for p in data[0] if p and p[0]))
+        except Exception:  # noqa: BLE001
+            return None
+        time.sleep(0.2)
+    return " ".join(out)
 
 INFO_KEYS = [
     "shortName", "longName", "sector", "industry", "country", "website",
@@ -45,7 +76,13 @@ CASHFLOW_KEYS = [
 def fetch_info(ticker: str) -> dict:
     time.sleep(0.3)
     info = yf.Ticker(ticker).info or {}
-    return {k: info.get(k) for k in INFO_KEYS}
+    data = {k: info.get(k) for k in INFO_KEYS}
+    summary = data.get("longBusinessSummary")
+    if summary:
+        translated = to_french(summary)
+        if translated:
+            data["longBusinessSummary"] = translated
+    return data
 
 
 def fetch_shares(ticker: str, years: int = 3) -> dict:
