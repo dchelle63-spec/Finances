@@ -1652,9 +1652,9 @@ def business_section(info: dict) -> None:
     def group(label: str, cards: list[tuple[str, str, str]]) -> None:
         with st.container(border=True):
             st.markdown(f"**{label}**")
-            cols = st.columns(4)
+            grid = [st.columns(2), st.columns(2)]
             for i, (name, value, color) in enumerate(cards):
-                colored_metric(cols[i % 4], name, value, color)
+                colored_metric(grid[i // 2][i % 2], name, value, color)
 
     if info.get("fullTimeEmployees"):
         st.markdown(f"**Effectif** : "
