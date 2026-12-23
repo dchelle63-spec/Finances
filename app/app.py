@@ -1302,177 +1302,168 @@ def coherence_render(trend_pct: float | None, info: dict,
 
 def text_synthesis(ticker: str, info: dict, summary: dict, score: int,
                    max_score: int, failed: list[str]) -> str:
-    """Synthèse texte (~15-20 lignes) de l'analyse complète de la valeur."""
+    """Synthèse texte : ce qui va, ce qui coince, la tendance, le résumé."""
     z = summary["zscore"]
     trend = summary.get("annual_trend_pct")
-    zone = current_zone(z)
-    lines: list[str] = []
-    cap = _fmt_amount(info.get("marketCap"))
-    emp = (f"{info['fullTimeEmployees']:,}".replace(",", " ")
-           + " salariés" if info.get("fullTimeEmployees") else "effectif n.c.")
-    lines.append(f"**Profil** — {display_name(ticker)} ({ticker}) : "
-                 f"{info.get('sector') or 'secteur n.c.'} · "
-                 f"{info.get('industry') or 'industrie n.c.'} · "
-                 f"{info.get('country') or 'pays n.c.'} · {emp} · "
-                 f"capitalisation {cap}.")
-    price = info.get("currentPrice") or info.get("regularMarketPrice")
-    ptxt = f"{price:.2f} €" if price else "n.c."
-    lines.append(f"**Cours & canal** — {ptxt}, "
-                 f"**{ZONE_LABELS[zone]}** (z-score {z:+.2f}) ; tendance du "
-                 f"canal {trend:+.1f} %/an."
-                 if trend is not None else
-                 f"**Cours & canal** — {ptxt}, "
-                 f"**{ZONE_LABELS[zone]}** (z-score {z:+.2f}).")
-    lines.append(f"**Qualité** — score {score}/{max_score}"
-                 + (f" ; critères non respectés : {' · '.join(failed)}."
-                    if failed else " ; tous les critères sont respectés ✅."))
-    pts, _ = opportunity_breakdown(ticker, info, z, trend, score, max_score)
-    if pts is None:
-        lines.append("**Opportunité** — pas de décote : le cours est au-"
-                     "dessus de sa tendance, rien à acheter en « soldes » "
-                     "pour l'instant.")
-    else:
-        lines.append(f"**Opportunité 1-2 ans** — {pts:.1f}/5 (décote "
-                     f"{z:+.1f}σ + qualité + piège + révisions + bénéfices "
-                     "vs cours).")
     statements = get_statements(ticker)
     eps_g = earnings_growth_median(statements)
     div_y = dividend_yield_fraction(info)
     gap = coherence_gap(trend, info, statements)
-    if gap is not None:
-        gap_pts = round(gap * 100)
-        lines.append(f"**Bénéfices vs cours** — fondamentaux "
-                     f"{(eps_g + (div_y or 0)) * 100:+.1f} %/an (BPA "
-                     f"{eps_g * 100:+.1f} + rendement "
-                     f"{(div_y or 0) * 100:.1f}) contre tendance "
-                     f"{trend:+.1f} %/an : écart {gap_pts:+d} pts."
-                     .replace("+0 pts", "0 pts"))
-    rev = info.get("revenueGrowth")
-    if rev is not None:
-        lines.append(f"**Activité** — chiffre d'affaires {rev * 100:+.1f} % "
-                     f"sur le dernier exercice ; marge opérationnelle "
-                     f"{_fmt_ratio(info.get('operatingMargins'), pct=True)}, "
-                     f"ROE {_fmt_ratio(info.get('returnOnEquity'), pct=True)}.")
-    eps_b, eps_src = get_pe_history(ticker)
-    if eps_b is not None and not eps_b.empty:
-        est = get_eps_revisions(ticker)
-        e0 = (est.get("0y") or {}).get("current")
-        e1 = (est.get("+1y") or {}).get("current")
-        last_bpa = float(eps_b.iloc[-1])
-        bpa = (f"**BPA** — réalisé {last_bpa:.2f} €"
-               f" ({eps_b.index[-1]:%Y} · {eps_src})")
-        if e0:
-            bpa += (f", attendu {float(e0):.2f} € en "
-                    f"{int(eps_b.index[-1].year) + 1}")
-        if e1:
-            bpa += f" puis {float(e1):.2f} € l'année suivante"
-        lines.append(bpa + ".")
+    good: list[str] = []
+    warn: list[str] = []
+    ratio = score / max_score if max_score else 0
+    if ratio >= 0.7:
+        good.append(f"Qualité solide : {score}/{max_score} critères de "
+                    "qualité respectés.")
+    elif ratio <= 0.4:
+        warn.append(f"Qualité fragile : seulement {score}/{max_score} "
+                    "critères respectés.")
+    if failed:
+        warn.append("Critères non respectés : " + " · ".join(failed) + ".")
+    if eps_g is not None and eps_g >= 0.03:
+        good.append(f"Bénéfices en croissance (+{eps_g * 100:.1f} %/an en "
+                    "médiane).")
+    elif eps_g is not None and eps_g < -0.02:
+        warn.append(f"Bénéfices en recul ({eps_g * 100:+.1f} %/an).")
+    rev_g = info.get("revenueGrowth")
+    if rev_g is not None and rev_g >= 0.03:
+        good.append(f"Activité en croissance (CA {rev_g * 100:+.0f} % sur "
+                    "le dernier exercice).")
+    op = info.get("operatingMargins")
+    if op is not None and op >= 0.08:
+        good.append(f"Marges confortables (marge opérationnelle "
+                    f"{op * 100:.1f} %).")
+    roe = info.get("returnOnEquity")
+    if roe is not None and roe >= 0.12:
+        good.append(f"Bonne rentabilité (ROE {roe * 100:.1f} %).")
+    dte = info.get("debtToEquity")
+    if dte is not None and dte <= 50:
+        good.append(f"Bilan solide (dette limitée à {dte:.0f} % des fonds "
+                    "propres).")
+    elif dte is not None and dte > 150:
+        warn.append(f"Dette élevée ({dte:.0f} % des fonds propres).")
+    fwd, trail = info.get("forwardPE"), info.get("trailingPE")
+    if fwd and trail and fwd > trail * 1.05:
+        warn.append("Les bénéfices attendus sont en baisse (P/E "
+                    "prévisionnel au-dessus du P/E passé).")
     divs = get_events(ticker).get("dividends") or []
     if divs:
         s = pd.Series({pd.Timestamp(d): a for d, a in divs}).sort_index()
         annual = s.groupby(s.index.year).sum()
         full_years = annual.iloc[:-1] if len(annual) > 1 else annual
-        ttm_val = dividend_ttm(s)
         streak = 0
         for i in range(len(full_years) - 1, 0, -1):
             if full_years.iloc[i] > full_years.iloc[i - 1]:
                 streak += 1
             else:
                 break
-        dv = (f"**Dividende** — sur 12 mois {ttm_val:.2f} €"
-              if ttm_val > 0 else f"**Dividende** — dernier versement "
-              f"{float(s.iloc[-1]):.2f} €")
-        if div_y:
-            dv += f", rendement {div_y * 100:.1f} %"
-        if len(full_years) >= 2 and full_years.iloc[0] > 0:
-            cagr = ((full_years.iloc[-1] / full_years.iloc[0])
-                    ** (1 / (len(full_years) - 1)) - 1)
-            dv += f", tendance {cagr * 100:+.0f} %/an"
-        dv += f", {streak} hausse(s) consécutive(s)."
-        last_bpa = float(eps_b.iloc[-1]) if eps_b is not None \
-            and not eps_b.empty else 0.0
-        if ttm_val > 0 and last_bpa > 0:
-            dv += f" Couvert {last_bpa / ttm_val:.1f}x par le BPA."
-        lines.append(dv)
+        if streak >= 2:
+            good.append(f"Dividende en hausse depuis {streak} ans.")
+    qh = quality_history(ticker)
+    fq = fcf_quality(qh, info)
+    if fq["coverage"] is not None:
+        if fq["coverage"] >= 1.5:
+            good.append(f"Dividende largement couvert ({fq['coverage']:.1f}x "
+                        "par le FCF).")
+        elif fq["coverage"] >= 1:
+            warn.append(f"Dividende juste couvert ({fq['coverage']:.1f}x par "
+                        "le FCF) : peu de marge de manœuvre.")
+        else:
+            warn.append(f"Dividende NON couvert par le FCF "
+                        f"({fq['coverage']:.1f}x).")
+    payout = info.get("payoutRatio")
+    if payout is not None and payout > 0.8:
+        warn.append(f"Taux de distribution élevé ({payout * 100:.0f} %) : "
+                    "les prochaines hausses de dividende seront limitées.")
+    price = info.get("currentPrice") or info.get("regularMarketPrice")
+    eps_b, eps_src = get_pe_history(ticker)
     full = get_prices(ticker, None)
     if eps_b is not None and not eps_b.empty and full is not None \
             and not full.empty:
         _, current_pe, median_pe, q1, q3 = pe_figure(full, eps_b)
-        zone_pe = ("dans sa zone habituelle"
-                   if q1 <= current_pe <= q3
-                   else "au-dessus de sa zone habituelle"
-                   if current_pe > q3
-                   else "sous sa zone habituelle")
-        lines.append(f"**Valorisation** — P/E {current_pe:.1f} vs médiane "
-                     f"{median_pe:.1f} : {zone_pe} ; EV/EBITDA "
-                     f"{_fmt_ratio(info.get('enterpriseToEbitda'))}.")
-    qh = quality_history(ticker)
-    fq = fcf_quality(qh, info)
-    ocf = _stmt_series(statements, "cashflow", "Operating Cash Flow")
-    fcf = _stmt_series(statements, "cashflow", "Free Cash Flow")
-    ni = _stmt_series(statements, "income_statement", "Net Income")
-    if not ocf.empty or not fcf.empty:
-        cf = "**Cash-flows** —"
-        if not ocf.empty:
-            cf += f" OCF {float(ocf.iloc[-1]) / 1e6:,.0f} M€".replace(",", " ")
-        if not fcf.empty:
-            cf += (f" · FCF {float(fcf.iloc[-1]) / 1e6:,.0f} M€"
-                   .replace(",", " "))
-        if not ni.empty:
-            cf += (f" · résultat net {float(ni.iloc[-1]) / 1e6:,.0f} M€"
-                   .replace(",", " "))
-        if fq["coverage"] is not None:
-            cf += (f" · dividende couvert {fq['coverage']:.2f}x par le FCF"
-                   if fq["coverage"] >= 1 else
-                   f" · ⚠️ dividende NON couvert par le FCF "
-                   f"({fq['coverage']:.2f}x)")
-        lines.append(cf + ".")
-    payout = info.get("payoutRatio")
-    dte = info.get("debtToEquity")
-    bil_bits = []
-    if dte is not None:
-        bil_bits.append(f"dette/fonds propres {dte:.0f} %")
-    if info.get("totalCash"):
-        bil_bits.append(f"trésorerie {_fmt_amount(info.get('totalCash'))}")
-    if info.get("totalDebt"):
-        bil_bits.append(f"dette totale {_fmt_amount(info.get('totalDebt'))}")
-    if payout is not None:
-        bil_bits.append(f"{payout * 100:.0f} % des bénéfices distribués")
-    if bil_bits:
-        lines.append("**Bilan** — " + ", ".join(bil_bits) + ".")
-    vt_color, vt_verdict, _ = value_trap_risk(ticker, info)
-    lines.append(f"**Piège à valeur** — {vt_verdict}.")
+        if current_pe > q3:
+            warn.append(f"Valorisation haute : P/E {current_pe:.1f} au-"
+                        f"dessus de sa zone habituelle (médiane "
+                        f"{median_pe:.1f}).")
+        elif current_pe <= median_pe:
+            good.append(f"Valorisation contenue : P/E {current_pe:.1f} sous "
+                        f"sa médiane historique ({median_pe:.1f}).")
     est = get_eps_revisions(ticker)
     revs = [d["current"] / d["90d"] - 1 for d in est.values()
             if d.get("90d") and d.get("current")]
-    if revs:
-        worst = min(revs)
-        lines.append(f"**Révisions des estimations (90 j)** — "
-                     f"{worst * 100:+.1f} % : "
-                     + ("en dégradation 🔴" if worst < -0.005
-                        else "en amélioration ✅" if worst > 0.005
-                        else "stables ➖") + ".")
+    if revs and min(revs) <= -0.02:
+        warn.append(f"Estimations des analystes en baisse sur 90 j "
+                    f"({min(revs) * 100:+.1f} %).")
+    vt_color, vt_verdict, _ = value_trap_risk(ticker, info)
+    if vt_color in ("orange", "rouge"):
+        warn.append(vt_verdict)
+    lines: list[str] = []
+    if good:
+        lines.append("**✅ Ce qui va**")
+        lines += [f"- {g}" for g in good]
+    if warn:
+        lines.append("")
+        lines.append("**⚠️ Ce qui coince / à surveiller**")
+        lines += [f"- {w}" for w in warn]
+    lines.append("")
+    if trend is not None:
+        fund = (eps_g or 0) + (div_y or 0)
+        base = (f"**📈 Tendance** — le canal progresse de "
+                f"{trend:+.1f} %/an")
+        if eps_g is not None:
+            base += (f" ; les fondamentaux (bénéfices {eps_g * 100:+.1f} "
+                     f"+ dividende {(div_y or 0) * 100:.1f}) en expliquent "
+                     f"{fund * 100:+.1f}")
+        base += "."
+        lines.append(base)
+        if gap is not None:
+            if gap >= -0.02:
+                lines.append("Le cours suit les bénéfices : la tendance est "
+                             "fondée sur les fondamentaux et peut continuer.")
+            elif gap >= -0.10:
+                lines.append(f"Le cours monte ~{abs(round(gap * 100))} pts/an "
+                             "plus vite que les fondamentaux : une part de la "
+                             "hausse vient du multiple, elle ne se "
+                             "recomposera pas.")
+            else:
+                lines.append("Le marché valorisait plus de croissance que "
+                             "l'entreprise n'en délivre : tendance à prendre "
+                             "avec prudence.")
+    elif z > 0:
+        lines.append("**📈 Tendance** — le cours est au-dessus de sa "
+                     "tendance historique.")
     target = info.get("targetMeanPrice")
     nana = info.get("numberOfAnalystOpinions")
     if target and price:
-        lines.append(f"**Consensus analystes** — {nana or 0} avis, objectif "
-                     f"moyen {target:.2f} € "
+        lines.append(f"**🎯 Consensus analystes** — {nana or 0} avis, "
+                     f"objectif moyen {target:.2f} € "
                      f"({(target / price - 1) * 100:+.0f} % vs cours).")
-    if gap is not None and gap < -0.02:
-        lines.append(f"**Lecture** — la hausse passée dépasse de "
-                     f"{abs(round(gap * 100))} pts/an ce que les "
-                     "fondamentaux expliquent : une partie vient du multiple, "
-                     "qui ne se recomposera pas.")
-    if z <= -1 and score / max_score >= 0.7:
-        lines.append("**Lecture** — décote notable sur une valeur de "
-                     "qualité : configuration à étudier sérieusement.")
+    if z <= -1 and ratio >= 0.7:
+        resume = ("**🧭 En résumé** — valeur de qualité en décote notable "
+                  "sous sa tendance : configuration favorable à étudier "
+                  "sérieusement.")
+    elif z > 0 and gap is not None and gap < -0.02:
+        resume = ("**🧭 En résumé** — belle entreprise, mais le prix paie "
+                  "déjà plus que la croissance : la performance passée ne se "
+                  "reproduira pas telle quelle, patienter.")
     elif z > 0:
-        lines.append("**Lecture** — le cours paie déjà plus que sa "
-                     "tendance historique : patienter.")
-    if payout is not None and payout > 0.9:
-        lines.append("**Lecture** — taux de distribution élevé : les "
-                     "prochaines hausses de dividende seront limitées.")
-    return "\n".join(f"- {line}" for line in lines)
+        resume = ("**🧭 En résumé** — le cours paie déjà plus que sa "
+                  "tendance historique : pas de marge de sécurité, "
+                  "patienter.")
+    elif gap is not None and gap < -0.10:
+        resume = ("**🧭 En résumé** — décote séduisante en apparence, mais "
+                  "le marché la justifie peut-être : vérifier les signaux "
+                  "d'érosion avant d'acheter.")
+    elif ratio >= 0.7:
+        resume = ("**🧭 En résumé** — entreprise de qualité à un prix proche "
+                  "de sa valeur : le rendement futur devrait ressembler à la "
+                  "croissance des bénéfices plus le dividende.")
+    else:
+        resume = ("**🧭 En résumé** — profil à surveiller : la décote existe "
+                  "mais la qualité ne suit pas encore.")
+    lines.append("")
+    lines.append(resume)
+    return "\n".join(lines)
 
 
 def channel_caption(summary: dict, years_label: str, compact: bool = False) -> str:
@@ -1658,22 +1649,24 @@ def business_section(info: dict) -> None:
         st.markdown(" · ".join(bits))
     green, red, dark = "#1e7e34", "#c0392b", "#1a1a2e"
 
-    def row(label: str, cards: list[tuple[str, str, str]]) -> None:
-        st.markdown(f"**{label}**")
-        cols = st.columns(4)
-        for i, (name, value, color) in enumerate(cards):
-            colored_metric(cols[i % 4], name, value, color)
+    def group(label: str, cards: list[tuple[str, str, str]]) -> None:
+        with st.container(border=True):
+            st.markdown(f"**{label}**")
+            cols = st.columns(4)
+            for i, (name, value, color) in enumerate(cards):
+                colored_metric(cols[i % 4], name, value, color)
 
     if info.get("fullTimeEmployees"):
         st.markdown(f"**Effectif** : "
                     f"{info['fullTimeEmployees']:,}".replace(",", " ")
                     + " salariés")
-    row("Taille & activité", [
+    group("Taille & activité", [
         ("Capitalisation", _fmt_amount(info.get("marketCap")), dark),
         ("Chiffre d'affaires", _fmt_amount(info.get("totalRevenue")), dark),
         ("Flux de trésorerie libre", _fmt_amount(info.get("freeCashflow")),
          dark),
-        ("EBITDA", _fmt_amount(info.get("ebitda")), dark),
+        ("P/B (cours / actif net)",
+         _fmt_ratio(info.get("priceToBook")) or "—", dark),
     ])
 
     def growth_color(v: float | None) -> str:
@@ -1682,7 +1675,7 @@ def business_section(info: dict) -> None:
         return green if v >= 0.05 else (red if v <= -0.05 else dark)
 
     op, roe = info.get("operatingMargins"), info.get("returnOnEquity")
-    row("Rentabilité & croissance", [
+    group("Rentabilité & croissance", [
         ("Marge opérationnelle", _fmt_ratio(op, pct=True),
          green if (op or 0) >= 0.08
          else (red if (op is not None and op < 0.04) else dark)),
@@ -1699,7 +1692,7 @@ def business_section(info: dict) -> None:
     div_y = dividend_yield_fraction(info)
     payout = info.get("payoutRatio")
     avg_yield = dividend_yield_5y_fraction(info)
-    row("Valorisation & dividende", [
+    group("Valorisation & dividende", [
         ("P/E", _fmt_ratio(trail) if trail else "—", dark),
         ("P/E prévisionnel", _fmt_ratio(fwd) if fwd else "—", dark),
         ("Rendement du dividende", _fmt_ratio(div_y, pct=True) or "—",
@@ -1710,7 +1703,7 @@ def business_section(info: dict) -> None:
          else (red if (payout is not None and payout > 1) else dark)),
     ])
     dte, cur = info.get("debtToEquity"), info.get("currentRatio")
-    row("Bilan & liquidité", [
+    group("Bilan & liquidité", [
         ("Dette / fonds propres",
          f"{dte:.0f} %" if dte is not None else "—",
          green if (dte is not None and dte <= 50)
@@ -1844,9 +1837,6 @@ def view_analysis(focus_ticker: str | None = None) -> None:
         st.caption("⚖️ Bénéfices vs cours : croissance des bénéfices "
                    "indisponible pour cette valeur (états financiers Yahoo "
                    "insuffisants).")
-    with st.expander("📝 Synthèse de l'analyse — lecture texte"):
-        st.markdown(text_synthesis(ticker, info, summary, score, max_score,
-                                   failed))
     st.caption("Données Yahoo Finance, à recouper avant toute décision.")
     with st.expander(f"🎯 Détail du score qualité ({score}/{max_score})"):
         if failed:
@@ -2133,6 +2123,9 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                 panel_info(" · ".join(bits))
     with st.expander("🏢 Entreprise & données clés"):
         business_section(info)
+    with st.expander("📝 Synthèse de l'analyse — ce qui va, ce qui coince"):
+        st.markdown(text_synthesis(ticker, info, summary, score, max_score,
+                                   failed))
 
 
 def view_gallery() -> None:
