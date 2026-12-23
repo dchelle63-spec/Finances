@@ -1449,9 +1449,10 @@ def text_synthesis(ticker: str, info: dict, summary: dict, score: int,
     else:
         resume = ("**🧭 En résumé** — profil à surveiller : la décote existe "
                   "mais la qualité ne suit pas encore.")
-    tend.append(f"**🎯 Consensus analystes** — {nana or 0} avis, "
-                f"objectif moyen {target:.2f} € "
-                f"({(target / price - 1) * 100:+.0f} % vs cours).")
+    if target and price:
+        tend.append(f"**🎯 Consensus analystes** — {nana or 0} avis, "
+                    f"objectif moyen {target:.2f} € "
+                    f"({(target / price - 1) * 100:+.0f} % vs cours).")
     return {"good": good, "warn": warn, "tendance": tend, "resume": resume}
 
 
