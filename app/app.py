@@ -1634,7 +1634,22 @@ def score_color(score: int, max_score: int) -> str:
             else colors["bad"] if ratio <= 0.4 else colors["mid"])
 
 
-def business_section(info: dict) -> None:
+def summary_text(ticker: str, info: dict) -> str:
+    """Description d'activité en français, retentée et cachée si besoin."""
+    text = info.get("longBusinessSummary") or ""
+    if not text:
+        return "_Description de l'activité indisponible pour cette valeur._"
+    cached = diskcache.load(f"summary_fr_{ticker}", 720)
+    if cached is not None:
+        return cached
+    translated = fundamentals.to_french(text)
+    if translated:
+        diskcache.save(f"summary_fr_{ticker}", translated)
+        return translated
+    return text
+
+
+def business_section(ticker: str, info: dict) -> None:
     """Fiche « métier » : identité, cartes d'indicateurs, dividende, description."""
     bits = []
     if info.get("sector"):
@@ -1739,11 +1754,10 @@ def business_section(info: dict) -> None:
         bits.append(f"fourchette 52 semaines : {low:.2f} – {high:.2f} € "
                     f"(cours {price:.2f} €)")
     if bits:
-        st.markdown(" · ".join(bits))
+        st.markdown("<div style='margin-top:10px'>" + " · ".join(bits)
+                    + "</div>", unsafe_allow_html=True)
     st.markdown("---")
-    st.markdown(info.get("longBusinessSummary")
-                or "_Description de l'activité indisponible pour cette "
-                   "valeur._")
+    st.markdown(summary_text(ticker, info))
 
 
 def discount_red_flags(info: dict) -> list[str]:
@@ -2134,7 +2148,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
                                        "vigilance", red))
                 panel_info(" · ".join(bits))
     with st.expander("🏢 Entreprise & données clés"):
-        business_section(info)
+        business_section(ticker, info)
     with st.expander("📝 Synthèse de l'analyse — ce qui va, ce qui coince"):
         st.markdown(text_synthesis(ticker, info, summary, score, max_score,
                                    failed))
