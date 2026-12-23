@@ -2161,6 +2161,7 @@ def view_analysis(focus_ticker: str | None = None) -> None:
         syn_card(cols[0], "✅ Ce qui va", syn["good"], "#1e7e34")
         syn_card(cols[1], "⚠️ Ce qui coince / à surveiller", syn["warn"],
                  "#b26a00")
+        st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
         st.markdown("\n".join(syn["tendance"]))
         st.markdown(syn["resume"])
 
