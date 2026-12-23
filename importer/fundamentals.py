@@ -6,7 +6,12 @@ import pandas as pd
 import requests
 import yfinance as yf
 
-TRANSLATE_URL = "https://translate.googleapis.com/translate_a/single"
+TRANSLATE_URLS = [
+    ("https://translate.googleapis.com/translate_a/single",
+     {"client": "gtx"}),
+    ("https://clients5.google.com/translate_a/single",
+     {"client": "dict-chrome-ex"}),
+]
 
 
 def to_french(text: str) -> str | None:
@@ -24,15 +29,21 @@ def to_french(text: str) -> str | None:
         chunks.append(current)
     out = []
     for chunk in chunks:
-        try:
-            r = requests.get(TRANSLATE_URL, params={
-                "client": "gtx", "sl": "auto", "tl": "fr", "dt": "t",
-                "q": chunk}, timeout=10)
-            r.raise_for_status()
-            data = r.json()
-            out.append("".join(p[0] for p in data[0] if p and p[0]))
-        except Exception:  # noqa: BLE001
+        translated = None
+        for url, extra in TRANSLATE_URLS:
+            try:
+                r = requests.get(url, params={**extra, "sl": "auto",
+                                              "tl": "fr", "dt": "t",
+                                              "q": chunk}, timeout=10)
+                r.raise_for_status()
+                data = r.json()
+                translated = "".join(p[0] for p in data[0] if p and p[0])
+                break
+            except Exception:  # noqa: BLE001
+                continue
+        if translated is None:
             return None
+        out.append(translated)
         time.sleep(0.2)
     return " ".join(out)
 

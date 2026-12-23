@@ -1646,7 +1646,8 @@ def summary_text(ticker: str, info: dict) -> str:
     if translated:
         diskcache.save(f"summary_fr_{ticker}", translated)
         return translated
-    return text
+    return (text + "\n\n_(traduction en français indisponible : la "
+            "connexion au service de traduction a échoué)_")
 
 
 def business_section(ticker: str, info: dict) -> None:
