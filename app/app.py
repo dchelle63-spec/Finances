@@ -1302,7 +1302,7 @@ def coherence_render(trend_pct: float | None, info: dict,
 
 def text_synthesis(ticker: str, info: dict, summary: dict, score: int,
                    max_score: int, failed: list[str]) -> str:
-    """Synthèse texte : ce qui va, ce qui coince, la tendance, le résumé."""
+    """Synthèse structurée : points forts, vigilance, tendance, résumé."""
     z = summary["zscore"]
     trend = summary.get("annual_trend_pct")
     statements = get_statements(ticker)
@@ -1397,15 +1397,7 @@ def text_synthesis(ticker: str, info: dict, summary: dict, score: int,
     vt_color, vt_verdict, _ = value_trap_risk(ticker, info)
     if vt_color in ("orange", "rouge"):
         warn.append(vt_verdict)
-    lines: list[str] = []
-    if good:
-        lines.append("**✅ Ce qui va**")
-        lines += [f"- {g}" for g in good]
-    if warn:
-        lines.append("")
-        lines.append("**⚠️ Ce qui coince / à surveiller**")
-        lines += [f"- {w}" for w in warn]
-    lines.append("")
+    tend: list[str] = []
     if trend is not None:
         fund = (eps_g or 0) + (div_y or 0)
         base = (f"**📈 Tendance** — le canal progresse de "
@@ -1415,29 +1407,25 @@ def text_synthesis(ticker: str, info: dict, summary: dict, score: int,
                      f"+ dividende {(div_y or 0) * 100:.1f}) en expliquent "
                      f"{fund * 100:+.1f}")
         base += "."
-        lines.append(base)
+        tend.append(base)
         if gap is not None:
             if gap >= -0.02:
-                lines.append("Le cours suit les bénéfices : la tendance est "
+                tend.append("Le cours suit les bénéfices : la tendance est "
                              "fondée sur les fondamentaux et peut continuer.")
             elif gap >= -0.10:
-                lines.append(f"Le cours monte ~{abs(round(gap * 100))} pts/an "
+                tend.append(f"Le cours monte ~{abs(round(gap * 100))} pts/an "
                              "plus vite que les fondamentaux : une part de la "
                              "hausse vient du multiple, elle ne se "
                              "recomposera pas.")
             else:
-                lines.append("Le marché valorisait plus de croissance que "
+                tend.append("Le marché valorisait plus de croissance que "
                              "l'entreprise n'en délivre : tendance à prendre "
                              "avec prudence.")
     elif z > 0:
-        lines.append("**📈 Tendance** — le cours est au-dessus de sa "
+        tend.append("**📈 Tendance** — le cours est au-dessus de sa "
                      "tendance historique.")
     target = info.get("targetMeanPrice")
     nana = info.get("numberOfAnalystOpinions")
-    if target and price:
-        lines.append(f"**🎯 Consensus analystes** — {nana or 0} avis, "
-                     f"objectif moyen {target:.2f} € "
-                     f"({(target / price - 1) * 100:+.0f} % vs cours).")
     if z <= -1 and ratio >= 0.7:
         resume = ("**🧭 En résumé** — valeur de qualité en décote notable "
                   "sous sa tendance : configuration favorable à étudier "
@@ -1461,9 +1449,10 @@ def text_synthesis(ticker: str, info: dict, summary: dict, score: int,
     else:
         resume = ("**🧭 En résumé** — profil à surveiller : la décote existe "
                   "mais la qualité ne suit pas encore.")
-    lines.append("")
-    lines.append(resume)
-    return "\n".join(lines)
+    tend.append(f"**🎯 Consensus analystes** — {nana or 0} avis, "
+                f"objectif moyen {target:.2f} € "
+                f"({(target / price - 1) * 100:+.0f} % vs cours).")
+    return {"good": good, "warn": warn, "tendance": tend, "resume": resume}
 
 
 def channel_caption(summary: dict, years_label: str, compact: bool = False) -> str:
@@ -2151,8 +2140,28 @@ def view_analysis(focus_ticker: str | None = None) -> None:
     with st.expander("🏢 Entreprise & données clés"):
         business_section(ticker, info)
     with st.expander("📝 Synthèse de l'analyse — ce qui va, ce qui coince"):
-        st.markdown(text_synthesis(ticker, info, summary, score, max_score,
-                                   failed))
+        syn = text_synthesis(ticker, info, summary, score, max_score,
+                             failed)
+
+        def syn_card(col, label: str, items: list[str], header: str) -> None:
+            bullets = "".join(
+                f"<li style='margin-bottom:4px'>{item}</li>" for item in items)
+            col.markdown(
+                "<div style='border:1px solid #e3e3ec;border-radius:10px;"
+                "overflow:hidden;background:#fafbff;height:100%'>"
+                f"<div style='background:{header};color:#ffffff;"
+                "font-size:0.92rem;font-weight:700;padding:5px 12px'>"
+                + label + "</div><div style='padding:8px 12px;"
+                "font-size:0.9rem;line-height:1.5'><ul style='margin:0;"
+                "padding-left:16px'>" + (bullets or "<li>—</li>")
+                + "</ul></div></div>", unsafe_allow_html=True)
+
+        cols = st.columns(2)
+        syn_card(cols[0], "✅ Ce qui va", syn["good"], "#1e7e34")
+        syn_card(cols[1], "⚠️ Ce qui coince / à surveiller", syn["warn"],
+                 "#b26a00")
+        st.markdown("\n".join(syn["tendance"]))
+        st.markdown(syn["resume"])
 
 
 def view_gallery() -> None:
