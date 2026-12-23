@@ -1650,17 +1650,26 @@ def business_section(info: dict) -> None:
     green, red, dark = "#1e7e34", "#c0392b", "#1a1a2e"
 
     def group(col, label: str, cards: list[tuple[str, str, str]]) -> None:
-        with col, st.container(border=True):
-            st.markdown(f"**{label}**")
-            grid = [st.columns(2), st.columns(2)]
-            for i, (name, value, color) in enumerate(cards):
-                colored_metric(grid[i // 2][i % 2], name, value, color)
+        cells = "".join(
+            f"<div style='padding:5px 2px'>"
+            f"<div style='font-size:0.72rem;color:#5a5a6a;line-height:1.25'>"
+            f"{name}</div>"
+            f"<div style='font-size:0.98rem;font-weight:700;color:{color}'>"
+            f"{value}</div></div>"
+            for name, value, color in cards)
+        head = ("<div style='font-size:0.86rem;font-weight:700;"
+                "color:#1a1a2e;margin-bottom:3px'>" + label + "</div>")
+        html = ("<div style='border:1px solid #e3e3ec;border-radius:10px;"
+                "padding:9px 12px;background:#fafbff;height:100%'>" + head +
+                "<div style='display:grid;grid-template-columns:1fr 1fr;"
+                "column-gap:10px;row-gap:0'>" + cells + "</div></div>")
+        col.markdown(html, unsafe_allow_html=True)
 
     if info.get("fullTimeEmployees"):
         st.markdown(f"**Effectif** : "
                     f"{info['fullTimeEmployees']:,}".replace(",", " ")
                     + " salariés")
-    gcol = st.columns(2)
+    gcol = st.columns(4)
     group(gcol[0], "Taille & activité", [
         ("Capitalisation", _fmt_amount(info.get("marketCap")), dark),
         ("Chiffre d'affaires", _fmt_amount(info.get("totalRevenue")), dark),
@@ -1676,7 +1685,7 @@ def business_section(info: dict) -> None:
         return green if v >= 0.05 else (red if v <= -0.05 else dark)
 
     op, roe = info.get("operatingMargins"), info.get("returnOnEquity")
-    group(gcol[1], "Rentabilité & croissance", [
+    group(gcol[2], "Rentabilité & croissance", [
         ("Marge opérationnelle", _fmt_ratio(op, pct=True),
          green if (op or 0) >= 0.08
          else (red if (op is not None and op < 0.04) else dark)),
@@ -1693,8 +1702,7 @@ def business_section(info: dict) -> None:
     div_y = dividend_yield_fraction(info)
     payout = info.get("payoutRatio")
     avg_yield = dividend_yield_5y_fraction(info)
-    gcol = st.columns(2)
-    group(gcol[0], "Valorisation & dividende", [
+    group(gcol[1], "Valorisation & dividende", [
         ("P/E", _fmt_ratio(trail) if trail else "—", dark),
         ("P/E prévisionnel", _fmt_ratio(fwd) if fwd else "—", dark),
         ("Rendement du dividende", _fmt_ratio(div_y, pct=True) or "—",
@@ -1705,7 +1713,7 @@ def business_section(info: dict) -> None:
          else (red if (payout is not None and payout > 1) else dark)),
     ])
     dte, cur = info.get("debtToEquity"), info.get("currentRatio")
-    group(gcol[1], "Bilan & liquidité", [
+    group(gcol[3], "Bilan & liquidité", [
         ("Dette / fonds propres",
          f"{dte:.0f} %" if dte is not None else "—",
          green if (dte is not None and dte <= 50)
