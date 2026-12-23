@@ -1652,17 +1652,19 @@ def business_section(info: dict) -> None:
     def group(col, label: str, cards: list[tuple[str, str, str]]) -> None:
         cells = "".join(
             f"<div style='padding:5px 2px'>"
-            f"<div style='font-size:0.72rem;color:#5a5a6a;line-height:1.25'>"
+            f"<div style='font-size:0.78rem;color:#5a5a6a;line-height:1.25'>"
             f"{name}</div>"
-            f"<div style='font-size:0.98rem;font-weight:700;color:{color}'>"
+            f"<div style='font-size:1.06rem;font-weight:700;color:{color}'>"
             f"{value}</div></div>"
             for name, value, color in cards)
-        head = ("<div style='font-size:0.86rem;font-weight:700;"
-                "color:#1a1a2e;margin-bottom:3px'>" + label + "</div>")
+        head = ("<div style='background:#12657f;color:#ffffff;"
+                "font-size:0.92rem;font-weight:700;padding:5px 12px'>"
+                + label + "</div>")
         html = ("<div style='border:1px solid #e3e3ec;border-radius:10px;"
-                "padding:9px 12px;background:#fafbff;height:100%'>" + head +
-                "<div style='display:grid;grid-template-columns:1fr 1fr;"
-                "column-gap:10px;row-gap:0'>" + cells + "</div></div>")
+                "overflow:hidden;background:#fafbff;height:100%'>" + head +
+                "<div style='padding:6px 12px;display:grid;"
+                "grid-template-columns:1fr 1fr;column-gap:10px;row-gap:0'>"
+                + cells + "</div></div>")
         col.markdown(html, unsafe_allow_html=True)
 
     if info.get("fullTimeEmployees"):
